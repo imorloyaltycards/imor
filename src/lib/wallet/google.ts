@@ -1,0 +1,161 @@
+import "server-only";
+import { SignJWT, importPKCS8 } from "jose";
+import type { Business, Card } from "../store";
+import { progressLabel, rulesOf } from "./shared";
+
+/**
+ * Google Wallet loyalty passes.
+ *
+ * Needs two environment variables (see SETUP.md):
+ *   GOOGLE_WALLET_ISSUER_ID            the number shown in the Google Pay & Wallet Console
+ *   GOOGLE_WALLET_SERVICE_ACCOUNT_B64  the service account JSON key, base64 encoded
+ *
+ * One loyalty *class* per shop (its look), one loyalty *object* per customer card.
+ * The QR code on the pass rotates every 30 seconds (TOTP), so a screenshot or a
+ * shared photo of someone's card stops working almost straight away.
+ */
+
+type ServiceAccount = { client_email: string; private_key: string };
+
+export function googleConfigured() {
+  return Boolean(process.env.GOOGLE_WALLET_ISSUER_ID && process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_B64);
+}
+
+function sa(): ServiceAccount {
+  const raw = Buffer.from(process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_B64!, "base64").toString("utf8");
+  return JSON.parse(raw);
+}
+
+const issuer = () => process.env.GOOGLE_WALLET_ISSUER_ID!;
+const appUrl = () => process.env.APP_URL ?? "http://localhost:3000";
+
+export const classId = (b: Business) => `${issuer()}.imor_${b.slug.replace(/[^a-z0-9]/g, "_")}`;
+export const objectId = (c: Card) => `${issuer()}.card_${c.id.replace(/-/g, "")}`;
+
+export function loyaltyClass(b: Business) {
+  return {
+    id: classId(b),
+    issuerName: b.name,
+    programName: `${b.name} rewards`,
+    programLogo: {
+      sourceUri: { uri: b.logo_url || `${appUrl()}/brand/imor-mark.png` },
+      contentDescription: { defaultValue: { language: "en-GB", value: `${b.name} logo` } },
+    },
+    hexBackgroundColor: b.brand_color,
+    countryCode: "GB",
+    reviewStatus: "UNDER_REVIEW",
+    multipleDevicesAndHoldersAllowedStatus: "ONE_USER_ALL_DEVICES",
+    localizedRewardsTier: undefined,
+    homepageUri: { uri: `${appUrl()}/${b.slug}`, description: b.name },
+  };
+}
+
+export function loyaltyObject(b: Business, c: Card) {
+  const r = rulesOf(b);
+  return {
+    id: objectId(c),
+    classId: classId(b),
+    state: "ACTIVE",
+    accountId: c.code,
+    accountName: c.first_name,
+    loyaltyPoints: {
+      label: r.mode === "stamps" ? "Stamps" : "Points",
+      balance: { string: progressLabel(c, r) },
+    },
+    secondaryLoyaltyPoints: {
+      label: "Rewards ready",
+      balance: { int: c.rewards_available },
+    },
+    rotatingBarcode: {
+      type: "QR_CODE",
+      valuePattern: `IMOR:${c.code}:{totp_value_0}`,
+      alternateText: c.code,
+      totpDetails: {
+        periodMillis: "30000",
+        algorithm: "TOTP_SHA1",
+        parameters: [{ key: c.totp_secret, valueLength: 8 }],
+      },
+    },
+    textModulesData: [
+      {
+        id: "reward",
+        header: "Your reward",
+        body: r.mode === "stamps" ? `${b.reward_text} after ${r.stamps_required} visits` : `${b.reward_text} at ${r.points_required} points`,
+      },
+    ],
+    linksModuleData: {
+      uris: [{ id: "card", uri: `${appUrl()}/c/${c.id}`, description: "View my card" }],
+    },
+  };
+}
+
+/** "Add to Google Wallet" link. The class and object are created on first save. */
+export async function saveUrl(b: Business, c: Card) {
+  const acct = sa();
+  const key = await importPKCS8(acct.private_key, "RS256");
+  const jwt = await new SignJWT({
+    typ: "savetowallet",
+    origins: [appUrl()],
+    payload: { loyaltyClasses: [loyaltyClass(b)], loyaltyObjects: [loyaltyObject(b, c)] },
+  })
+    .setProtectedHeader({ alg: "RS256", typ: "JWT" })
+    .setIssuer(acct.client_email)
+    .setAudience("google")
+    .setIssuedAt()
+    .sign(key);
+  return `https://pay.google.com/gp/v/save/${jwt}`;
+}
+
+// ---- REST API (to update passes after a stamp, or when the owner changes the look) ----
+
+let tokenCache: { token: string; exp: number } | null = null;
+
+async function accessToken() {
+  if (tokenCache && tokenCache.exp > Date.now() + 60_000) return tokenCache.token;
+  const acct = sa();
+  const key = await importPKCS8(acct.private_key, "RS256");
+  const assertion = await new SignJWT({ scope: "https://www.googleapis.com/auth/wallet_object.issuer" })
+    .setProtectedHeader({ alg: "RS256", typ: "JWT" })
+    .setIssuer(acct.client_email)
+    .setAudience("https://oauth2.googleapis.com/token")
+    .setIssuedAt()
+    .setExpirationTime("1h")
+    .sign(key);
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }),
+  });
+  if (!res.ok) throw new Error(`Google token error ${res.status}: ${await res.text()}`);
+  const j = (await res.json()) as { access_token: string; expires_in: number };
+  tokenCache = { token: j.access_token, exp: Date.now() + j.expires_in * 1000 };
+  return j.access_token;
+}
+
+const API = "https://walletobjects.googleapis.com/walletobjects/v1";
+
+async function api(method: string, path: string, body?: unknown) {
+  return fetch(`${API}${path}`, {
+    method,
+    headers: { authorization: `Bearer ${await accessToken()}`, "content-type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+/** Push the card's new stamp count to the customer's phone. 404 = not saved to Wallet yet, which is fine. */
+export async function updateObject(b: Business, c: Card) {
+  const res = await api("PUT", `/loyaltyObject/${encodeURIComponent(objectId(c))}`, loyaltyObject(b, c));
+  if (!res.ok && res.status !== 404) throw new Error(`Google update ${res.status}: ${await res.text()}`);
+}
+
+/** Create or update the shop's card design. */
+export async function upsertClass(b: Business) {
+  const cls = loyaltyClass(b);
+  const res = await api("PUT", `/loyaltyClass/${encodeURIComponent(cls.id)}`, cls);
+  if (res.status === 404) {
+    const created = await api("POST", `/loyaltyClass`, cls);
+    if (!created.ok) throw new Error(`Google class create ${created.status}: ${await created.text()}`);
+  } else if (!res.ok) {
+    throw new Error(`Google class update ${res.status}: ${await res.text()}`);
+  }
+}

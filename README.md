@@ -1,36 +1,45 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# iMor
 
-## Getting Started
+Digital loyalty cards that live in Apple Wallet and Google Wallet. No customer app.
+Pilot: Larks Cafe, Aldershot. Target launch: first week of January 2027.
 
-First, run the development server:
+**Design rule:** ridiculously simple for customers, staff and owners (big buttons, few words),
+but it should look premium.
+
+## Run it locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run seed      # demo Larks Cafe
+npm run dev       # http://localhost:3000
+npm test
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Demo logins (local only): owner `demo@imor.co.uk` / `larks-demo-2027`, staff PIN `1234`.
+Set `ADMIN_EMAILS=demo@imor.co.uk` to see `/admin`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Where things are
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| URL | Who | What |
+| --- | --- | --- |
+| `/` | shop owners | marketing page |
+| `/<shop>` | customers | join page (the counter QR code points here) |
+| `/c/<card>` | customers | their card, Add to Wallet, QR, "protect your stamps" |
+| `/recover/<shop>` | customers | new phone: email code brings the card back |
+| `/staff/<shop>` → `/staff` | staff | PIN pad, then camera scanner: scan = stamp, Undo, Give reward |
+| `/portal` | owners | dashboard, card designer, staff PINs, customers, QR poster |
+| `/admin` | Asif | every shop and the deal offered to each |
 
-## Learn More
+Code: `src/lib/loyalty.ts` (rules, tested), `src/lib/store.ts` (all database work),
+`src/lib/wallet/` (Google + Apple passes), `db/schema.sql` (tables).
 
-To learn more about Next.js, take a look at the following resources:
+## Rules built in
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- First name only to join. Email optional, offered after the first visit.
+- Stamps are kept on the server. Max stamps per day per card (default 1), in UK time.
+- Google cards show a QR that changes every 30 seconds; screenshots stop working.
+- Changing the rules never removes earned progress (lower target = reward now; stamps ↔ points converted).
+- Trial / free customer cap / price are set per shop in `/admin`. When a plan lapses, existing cards keep
+  working but new customers can't join.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+See `SETUP.md` for accounts and keys.

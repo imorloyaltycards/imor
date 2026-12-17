@@ -1,0 +1,43 @@
+"use server";
+
+import { cookies } from "next/headers";
+import { getBusiness, getBusinessBySlug, getCard } from "@/lib/store";
+import { checkCode, sendCode } from "@/lib/recovery";
+
+export type CodeState = { step: "email" | "code" | "done"; email?: string; error?: string; cardId?: string };
+
+/** Add/verify an email on an existing card ("protect your stamps"). */
+export async function protectAction(cardId: string, prev: CodeState, fd: FormData): Promise<CodeState> {
+  const card = await getCard(cardId);
+  if (!card) return { step: "email", error: "Card not found." };
+  const b = (await getBusiness(card.business_id))!;
+
+  if (prev.step === "email") {
+    const email = String(fd.get("email") ?? "");
+    const r = await sendCode(b, email, card.id);
+    return r.ok ? { step: "code", email: email.trim().toLowerCase() } : { step: "email", error: r.error };
+  }
+  const ok = await checkCode(b, prev.email ?? "", String(fd.get("code") ?? ""));
+  return ok ? { step: "done" } : { ...prev, error: "That code didn't work. Check the email and try again." };
+}
+
+/** Lost/new phone: find the card by email, then hand it to this phone. */
+export async function recoverAction(slug: string, prev: CodeState, fd: FormData): Promise<CodeState> {
+  const b = await getBusinessBySlug(slug);
+  if (!b) return { step: "email", error: "Shop not found." };
+  if (prev.step === "email") {
+    const email = String(fd.get("email") ?? "");
+    const r = await sendCode(b, email, null);
+    return r.ok ? { step: "code", email: email.trim().toLowerCase() } : { step: "email", error: r.error };
+  }
+  const cardId = await checkCode(b, prev.email ?? "", String(fd.get("code") ?? ""));
+  if (!cardId) return { ...prev, error: "That code didn't work. Check the email and try again." };
+  (await cookies()).set(`imor_card_${b.id}`, cardId, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: 60 * 60 * 24 * 400,
+    path: "/",
+  });
+  return { step: "done", cardId };
+}

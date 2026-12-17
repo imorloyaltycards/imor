@@ -1,26 +1,62 @@
 @import "tailwindcss";
 
+/*
+ * iMor look: warm, calm, premium. Cream paper, espresso ink, a touch of gold.
+ * Rule from Asif: ridiculously simple to use, but it should feel like a luxury item.
+ * So: big touch targets, very few words, generous space.
+ */
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --cream: #fbf7f1;
+  --paper: #ffffff;
+  --ink: #2b1d14;
+  --ink-soft: #6b5a4e;
+  --gold: #e8b04b;
+  --line: #ece4d9;
+  --good: #2f7d4f;
+  --bad: #b3412e;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-cream: var(--cream);
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-gold: var(--gold);
+  --color-line: var(--line);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-fraunces);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--cream);
+  color: var(--ink);
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-2xl px-6 py-4 text-lg font-semibold transition active:scale-[0.98] disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-ink text-cream shadow-[0_8px_24px_-8px_rgba(43,29,20,0.5)] hover:bg-[#3a281c];
+}
+@utility btn-gold {
+  @apply btn bg-gold text-ink shadow-[0_8px_24px_-8px_rgba(232,176,75,0.7)] hover:brightness-105;
+}
+@utility btn-ghost {
+  @apply btn border border-line bg-paper text-ink hover:bg-cream;
+}
+@utility field {
+  @apply w-full rounded-2xl border border-line bg-paper px-5 py-4 text-lg outline-none transition placeholder:text-ink-soft/50 focus:border-ink;
+}
+@utility label {
+  @apply mb-2 block text-sm font-medium text-ink-soft;
+}
+@utility panel {
+  @apply rounded-3xl border border-line bg-paper p-6 shadow-[0_1px_0_rgba(0,0,0,0.02)];
 }

@@ -1,0 +1,321 @@
+import "server-only";
+import { one, q, tx, type Q } from "./db";
+import { newCardCode, newTotpSecret, verifyTotp } from "./crypto";
+import { addVisit, applyRuleChange, canStampNow, type Progress, type Rules } from "./loyalty";
+import { onCardChanged } from "./wallet";
+import { RESERVED_SLUGS } from "./presets";
+
+export type Business = {
+  id: string;
+  slug: string;
+  name: string;
+  kind: string;
+  logo_url: string | null;
+  brand_color: string;
+  accent_color: string;
+  reward_text: string;
+  mode: "stamps" | "points";
+  stamps_required: number;
+  points_per_visit: number;
+  points_required: number;
+  max_stamps_per_day: number;
+  welcome_stamps: number;
+  status: "trial" | "active" | "restricted";
+  trial_ends_at: string | Date;
+  free_customer_cap: number | null;
+  price_pence: number;
+  stripe_customer_id: string | null;
+  stripe_subscription_id: string | null;
+  created_at: string | Date;
+};
+
+export type Card = {
+  id: string;
+  business_id: string;
+  code: string;
+  totp_secret: string;
+  first_name: string;
+  email: string | null;
+  email_verified: boolean;
+  stamps: number;
+  points: number;
+  rewards_available: number;
+  rewards_redeemed: number;
+  total_visits: number;
+  last_visit_at: string | Date | null;
+  wallet: "google" | "apple" | null;
+  apple_auth_token: string | null;
+  created_at: string | Date;
+  updated_at: string | Date;
+};
+
+export const rulesOf = (b: Business): Rules => ({
+  mode: b.mode,
+  stamps_required: b.stamps_required,
+  points_per_visit: b.points_per_visit,
+  points_required: b.points_required,
+  max_stamps_per_day: b.max_stamps_per_day,
+});
+
+const progressOf = (c: Card): Progress => ({
+  stamps: c.stamps,
+  points: c.points,
+  rewards_available: c.rewards_available,
+});
+
+// ---------- Businesses ----------
+
+export const getBusinessBySlug = (slug: string) =>
+  one<Business>("select * from businesses where slug = $1", [slug.toLowerCase()]);
+
+export const getBusiness = (id: string) => one<Business>("select * from businesses where id = $1", [id]);
+
+export function slugify(name: string) {
+  return name
+    .toLowerCase()
+    .replace(/&/g, "and")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+}
+
+export async function uniqueSlug(name: string) {
+  const base = slugify(name) || "shop";
+  for (let i = 0; i < 50; i++) {
+    const s = i === 0 ? base : `${base}-${i + 1}`;
+    if (!RESERVED_SLUGS.has(s) && !(await getBusinessBySlug(s))) return s;
+  }
+  return `${base}-${Date.now().toString(36)}`;
+}
+
+/** Can new customers join right now? Existing cards always keep working. */
+export async function joinStatus(b: Business): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (effectiveStatus(b) === "restricted") return { ok: false, reason: "paused" };
+  if (b.free_customer_cap != null && b.status !== "active") {
+    const n = await customerCount(b.id);
+    if (n >= b.free_customer_cap) return { ok: false, reason: "full" };
+  }
+  return { ok: true };
+}
+
+/** A trial that has run out without a subscription counts as restricted. */
+export function effectiveStatus(b: Business): Business["status"] {
+  if (b.status === "trial" && new Date(b.trial_ends_at).getTime() < Date.now()) return "restricted";
+  return b.status;
+}
+
+export function trialDaysLeft(b: Business) {
+  return Math.max(0, Math.ceil((new Date(b.trial_ends_at).getTime() - Date.now()) / 86_400_000));
+}
+
+export async function customerCount(businessId: string) {
+  const r = await one<{ n: number }>("select count(*)::int as n from cards where business_id = $1", [businessId]);
+  return r?.n ?? 0;
+}
+
+// ---------- Cards ----------
+
+export async function createCard(b: Business, firstName: string): Promise<Card> {
+  const name = firstName.trim().replace(/\s+/g, " ").slice(0, 30);
+  const card = await tx(async (t) => {
+    const [c] = await t<Card>(
+      `insert into cards (business_id, code, totp_secret, first_name)
+       values ($1, $2, $3, $4) returning *`,
+      [b.id, newCardCode(), newTotpSecret(), name],
+    );
+    await t(`insert into events (business_id, card_id, kind) values ($1, $2, 'join')`, [b.id, c.id]);
+    if (b.welcome_stamps > 0) {
+      let p = progressOf(c);
+      for (let i = 0; i < b.welcome_stamps; i++) p = addVisit(p, rulesOf(b));
+      const [u] = await t<Card>(
+        `update cards set stamps=$2, points=$3, rewards_available=$4 where id=$1 returning *`,
+        [c.id, p.stamps, p.points, p.rewards_available],
+      );
+      await t(
+        `insert into events (business_id, card_id, kind, stamps_delta, note) values ($1,$2,'stamp',$3,'welcome bonus')`,
+        [b.id, c.id, b.welcome_stamps],
+      );
+      return u;
+    }
+    return c;
+  });
+  return card;
+}
+
+export const getCard = (id: string) =>
+  /^[0-9a-f-]{36}$/i.test(id) ? one<Card>("select * from cards where id = $1", [id]) : Promise.resolve(null);
+
+export async function setCardWallet(cardId: string, wallet: "google" | "apple") {
+  await q("update cards set wallet = $2 where id = $1", [cardId, wallet]);
+}
+
+// ---------- Staff actions ----------
+
+export type ScanResult =
+  | { ok: true; card: Card; eventId: string; rewardJustEarned: boolean }
+  | { ok: false; error: "not_found" | "expired_code" | "already_today"; card?: Card };
+
+/**
+ * Parse what the staff scanner read. Formats:
+ *   IMOR:<code>:<totp>  (Google Wallet rotating QR)
+ *   IMOR:<code>         (Apple Wallet / web card)
+ *   <code>              (typed by hand)
+ */
+export function parseScan(raw: string) {
+  const s = raw.trim().toUpperCase();
+  const m = s.match(/^(?:IMOR:)?([A-Z2-9]{4}-?[A-Z2-9]{4})(?::(\d{6,8}))?$/);
+  if (!m) return null;
+  const code = m[1].includes("-") ? m[1] : `${m[1].slice(0, 4)}-${m[1].slice(4)}`;
+  return { code, otp: m[2] ?? null };
+}
+
+export async function findCardForStaff(businessId: string, raw: string) {
+  const parsed = parseScan(raw);
+  if (!parsed) return { card: null, otpOk: false };
+  const card = await one<Card>("select * from cards where business_id = $1 and code = $2", [businessId, parsed.code]);
+  if (!card) return { card: null, otpOk: false };
+  // Google cards show a code that changes every 30s; a screenshot of it stops working.
+  const otpOk = card.wallet !== "google" || (parsed.otp != null && verifyTotp(card.totp_secret, parsed.otp));
+  return { card, otpOk };
+}
+
+async function stampsToday(t: Q, cardId: string) {
+  const r = await t<{ n: number }>(
+    `select count(*)::int as n from events
+      where card_id = $1 and kind = 'stamp' and not undone and note is distinct from 'welcome bonus'
+        and (created_at at time zone 'Europe/London')::date = (now() at time zone 'Europe/London')::date`,
+    [cardId],
+  );
+  return r[0]?.n ?? 0;
+}
+
+export async function stamp(b: Business, raw: string, staffId: string | null): Promise<ScanResult> {
+  const { card, otpOk } = await findCardForStaff(b.id, raw);
+  if (!card) return { ok: false, error: "not_found" };
+  if (!otpOk) return { ok: false, error: "expired_code", card };
+
+  const res = await tx(async (t) => {
+    const [c] = await t<Card>("select * from cards where id = $1 for update", [card.id]);
+    if (!canStampNow(await stampsToday(t, c.id), rulesOf(b))) return { ok: false as const, error: "already_today" as const, card: c };
+    const before = progressOf(c);
+    const after = addVisit(before, rulesOf(b));
+    const [u] = await t<Card>(
+      `update cards set stamps=$2, points=$3, rewards_available=$4, total_visits = total_visits + 1, last_visit_at = now()
+       where id = $1 returning *`,
+      [c.id, after.stamps, after.points, after.rewards_available],
+    );
+    const [e] = await t<{ id: string }>(
+      `insert into events (business_id, card_id, staff_id, kind, stamps_delta, points_delta, rewards_delta)
+       values ($1,$2,$3,'stamp',$4,$5,$6) returning id`,
+      [b.id, c.id, staffId, after.stamps - before.stamps, after.points - before.points, after.rewards_available - before.rewards_available],
+    );
+    return { ok: true as const, card: u, eventId: e.id, rewardJustEarned: after.rewards_available > before.rewards_available };
+  });
+  if (res.ok) void onCardChanged(b, res.card);
+  return res;
+}
+
+export async function redeem(b: Business, cardId: string, staffId: string | null) {
+  const res = await tx(async (t) => {
+    const [c] = await t<Card>("select * from cards where id = $1 and business_id = $2 for update", [cardId, b.id]);
+    if (!c || c.rewards_available < 1) return null;
+    const [u] = await t<Card>(
+      `update cards set rewards_available = rewards_available - 1, rewards_redeemed = rewards_redeemed + 1
+       where id = $1 returning *`,
+      [c.id],
+    );
+    const [e] = await t<{ id: string }>(
+      `insert into events (business_id, card_id, staff_id, kind, rewards_delta) values ($1,$2,$3,'redeem',-1) returning id`,
+      [b.id, c.id, staffId],
+    );
+    return { card: u, eventId: e.id };
+  });
+  if (res) void onCardChanged(b, res.card);
+  return res;
+}
+
+/** Undo a stamp or redemption made in the last 15 minutes (staff mis-taps). */
+export async function undo(b: Business, eventId: string) {
+  const res = await tx(async (t) => {
+    const [e] = await t<{ id: string; card_id: string; kind: string; stamps_delta: number; points_delta: number; rewards_delta: number }>(
+      `select * from events where id = $1 and business_id = $2 and not undone
+         and kind in ('stamp','redeem') and created_at > now() - interval '15 minutes' for update`,
+      [eventId, b.id],
+    );
+    if (!e) return null;
+    const [u] = await t<Card>(
+      `update cards set stamps = greatest(0, stamps - $2), points = greatest(0, points - $3),
+         rewards_available = greatest(0, rewards_available - $4),
+         rewards_redeemed = rewards_redeemed - case when $5 = 'redeem' then 1 else 0 end,
+         total_visits = total_visits - case when $5 = 'stamp' then 1 else 0 end
+       where id = $1 returning *`,
+      [e.card_id, e.stamps_delta, e.points_delta, e.rewards_delta, e.kind],
+    );
+    await t("update events set undone = true where id = $1", [e.id]);
+    await t(`insert into events (business_id, card_id, kind, note) values ($1,$2,'undo',$3)`, [b.id, e.card_id, e.id]);
+    return u;
+  });
+  if (res) void onCardChanged(b, res);
+  return res;
+}
+
+// ---------- Owner actions ----------
+
+/** Change the rules and re-apply everyone's progress without taking anything away. */
+export async function changeRules(b: Business, next: Rules) {
+  const from = rulesOf(b);
+  const changed: Card[] = [];
+  await tx(async (t) => {
+    await t(
+      `update businesses set mode=$2, stamps_required=$3, points_per_visit=$4, points_required=$5, max_stamps_per_day=$6 where id=$1`,
+      [b.id, next.mode, next.stamps_required, next.points_per_visit, next.points_required, next.max_stamps_per_day],
+    );
+    const cards = await t<Card>("select * from cards where business_id = $1 for update", [b.id]);
+    for (const c of cards) {
+      const before = progressOf(c);
+      const after = applyRuleChange(before, from, next);
+      if (after.stamps === before.stamps && after.points === before.points && after.rewards_available === before.rewards_available) continue;
+      const [u] = await t<Card>(
+        `update cards set stamps=$2, points=$3, rewards_available=$4 where id=$1 returning *`,
+        [c.id, after.stamps, after.points, after.rewards_available],
+      );
+      await t(
+        `insert into events (business_id, card_id, kind, stamps_delta, points_delta, rewards_delta, note)
+         values ($1,$2,'rule_change',$3,$4,$5,'rules changed by owner')`,
+        [b.id, c.id, after.stamps - before.stamps, after.points - before.points, after.rewards_available - before.rewards_available],
+      );
+      changed.push(u);
+    }
+  });
+  const fresh = (await getBusiness(b.id))!;
+  for (const c of changed) void onCardChanged(fresh, c);
+  return changed.length;
+}
+
+export async function dashboardStats(businessId: string) {
+  const r = await one<{
+    customers: number;
+    visits_today: number;
+    visits_week: number;
+    rewards_week: number;
+    returning_30: number;
+    new_week: number;
+  }>(
+    `select
+       (select count(*)::int from cards where business_id = $1) as customers,
+       (select count(*)::int from events where business_id = $1 and kind='stamp' and not undone
+          and (created_at at time zone 'Europe/London')::date = (now() at time zone 'Europe/London')::date) as visits_today,
+       (select count(*)::int from events where business_id = $1 and kind='stamp' and not undone and created_at > now() - interval '7 days') as visits_week,
+       (select count(*)::int from events where business_id = $1 and kind='redeem' and not undone and created_at > now() - interval '7 days') as rewards_week,
+       (select count(*)::int from cards where business_id = $1 and total_visits >= 2 and last_visit_at > now() - interval '30 days') as returning_30,
+       (select count(*)::int from cards where business_id = $1 and created_at > now() - interval '7 days') as new_week`,
+    [businessId],
+  );
+  return r!;
+}
+
+export const recentCustomers = (businessId: string, limit = 100) =>
+  q<Card>(
+    `select * from cards where business_id = $1 order by coalesce(last_visit_at, created_at) desc limit $2`,
+    [businessId, limit],
+  );

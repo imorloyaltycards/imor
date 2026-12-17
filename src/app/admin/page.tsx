@@ -1,0 +1,129 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { q } from "@/lib/db";
+import { getOwner, isAdminEmail } from "@/lib/session";
+import { effectiveStatus, type Business } from "@/lib/store";
+
+export const metadata = { title: "Super-admin", robots: { index: false } };
+
+/**
+ * Asif's private view: every shop, its usage, and the deal it was offered.
+ * Deals: free period, free customer cap, price. Every change is recorded in `deals`.
+ */
+
+async function requireAdmin() {
+  const o = await getOwner();
+  if (!o || !isAdminEmail(o.email)) notFound();
+  return o;
+}
+
+async function saveDeal(businessId: string, fd: FormData) {
+  "use server";
+  await requireAdmin();
+  const num = (k: string) => {
+    const v = String(fd.get(k) ?? "").trim();
+    return v === "" ? null : Math.max(0, parseInt(v, 10) || 0);
+  };
+  const freeDays = num("free_days");
+  const cap = num("free_customer_cap");
+  const pricePounds = String(fd.get("price") ?? "").trim();
+  const pricePence = pricePounds ? Math.round(parseFloat(pricePounds) * 100) : null;
+  const status = String(fd.get("status") ?? "");
+  const notes = String(fd.get("notes") ?? "").slice(0, 500);
+
+  await q(
+    `update businesses set
+       trial_ends_at = case when $2::int is null then trial_ends_at else created_at + ($2::int * interval '1 day') end,
+       free_customer_cap = $3,
+       price_pence = coalesce($4, price_pence),
+       status = case when $5 in ('trial','active','restricted') then $5 else status end
+     where id = $1`,
+    [businessId, freeDays, cap, pricePence, status],
+  );
+  await q(
+    "insert into deals (business_id, free_days, free_customer_cap, price_pence, notes) values ($1,$2,$3,$4,$5)",
+    [businessId, freeDays, cap, pricePence, notes || null],
+  );
+  revalidatePath("/admin");
+}
+
+export default async function AdminPage() {
+  await requireAdmin();
+  const shops = await q<
+    Business & { customers: number; visits_30: number; owner_email: string | null; last_note: string | null }
+  >(
+    `select b.*,
+       (select count(*)::int from cards c where c.business_id = b.id) as customers,
+       (select count(*)::int from events e where e.business_id = b.id and e.kind = 'stamp' and not e.undone and e.created_at > now() - interval '30 days') as visits_30,
+       (select email from owners o where o.business_id = b.id limit 1) as owner_email,
+       (select notes from deals d where d.business_id = b.id order by created_at desc limit 1) as last_note
+     from businesses b order by b.created_at desc`,
+  );
+
+  return (
+    <main className="mx-auto w-full max-w-6xl px-5 py-8">
+      <div className="flex items-center justify-between">
+        <h1 className="font-display text-3xl font-semibold">All shops</h1>
+        <Link href="/portal" className="btn-ghost">
+          My portal
+        </Link>
+      </div>
+      <p className="mt-1 text-ink-soft">{shops.length} shops</p>
+
+      <div className="mt-6 flex flex-col gap-4">
+        {shops.map((s) => {
+          const st = effectiveStatus(s);
+          return (
+            <details key={s.id} className="panel">
+              <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-6 gap-y-1">
+                <span className="h-4 w-4 rounded-full" style={{ background: s.brand_color }} />
+                <span className="text-lg font-semibold">{s.name}</span>
+                <span className="text-sm text-ink-soft">/{s.slug}</span>
+                <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${st === "active" ? "bg-good/15 text-good" : st === "trial" ? "bg-gold/30" : "bg-bad/15 text-bad"}`}>
+                  {st}
+                </span>
+                <span className="text-sm">{s.customers} customers</span>
+                <span className="text-sm">{s.visits_30} visits (30d)</span>
+                <span className="text-sm">£{(s.price_pence / 100).toFixed(2)}/mo</span>
+                <span className="text-sm text-ink-soft">{s.owner_email}</span>
+              </summary>
+              <form action={saveDeal.bind(null, s.id)} className="mt-5 grid gap-3 sm:grid-cols-5">
+                <label>
+                  <span className="label">Free days (from sign-up)</span>
+                  <input name="free_days" type="number" min={0} placeholder="e.g. 90" className="field py-3" />
+                </label>
+                <label>
+                  <span className="label">Free customer cap</span>
+                  <input name="free_customer_cap" type="number" min={0} defaultValue={s.free_customer_cap ?? ""} placeholder="none" className="field py-3" />
+                </label>
+                <label>
+                  <span className="label">Price £/month</span>
+                  <input name="price" type="number" step="0.01" min={0} defaultValue={(s.price_pence / 100).toFixed(2)} className="field py-3" />
+                </label>
+                <label>
+                  <span className="label">Status</span>
+                  <select name="status" defaultValue={s.status} className="field py-3">
+                    <option value="trial">trial</option>
+                    <option value="active">active (paying)</option>
+                    <option value="restricted">restricted</option>
+                  </select>
+                </label>
+                <label className="sm:col-span-5">
+                  <span className="label">What did we offer them? (saved in history)</span>
+                  <input name="notes" defaultValue={s.last_note ?? ""} placeholder="e.g. Pilot: 3 months free, then £19 founding price for life" className="field py-3" />
+                </label>
+                <div className="flex items-center justify-between sm:col-span-5">
+                  <span className="text-sm text-ink-soft">
+                    Trial ends {new Date(s.trial_ends_at).toLocaleDateString("en-GB")} · joined {new Date(s.created_at).toLocaleDateString("en-GB")}
+                  </span>
+                  <button className="btn-primary py-3">Save deal</button>
+                </div>
+              </form>
+            </details>
+          );
+        })}
+      </div>
+    </main>
+  );
+}

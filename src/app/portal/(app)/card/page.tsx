@@ -1,0 +1,32 @@
+import { requireBusiness } from "@/lib/owner";
+import { CardEditor } from "./CardEditor";
+
+export const metadata = { title: "My card" };
+
+export default async function CardPage({ searchParams }: PageProps<"/portal/card">) {
+  const b = await requireBusiness();
+  const welcome = (await searchParams).welcome === "1";
+  return (
+    <div>
+      {welcome && <div className="mb-2 text-sm font-medium uppercase tracking-[0.18em] text-ink-soft">Step 2 of 2</div>}
+      <h1 className="font-display text-3xl font-semibold">{welcome ? "Make it yours" : "My card"}</h1>
+      <p className="mt-1 text-lg text-ink-soft">Pick a look, add your logo, choose the reward. Changes show live.</p>
+      <CardEditor
+        initial={{
+          name: b.name,
+          logo_url: b.logo_url,
+          brand_color: b.brand_color,
+          accent_color: b.accent_color,
+          reward_text: b.reward_text,
+          mode: b.mode,
+          stamps_required: b.stamps_required,
+          points_required: b.points_required,
+          points_per_visit: b.points_per_visit,
+          max_stamps_per_day: b.max_stamps_per_day,
+          welcome_stamps: b.welcome_stamps,
+        }}
+        welcome={welcome}
+      />
+    </div>
+  );
+}

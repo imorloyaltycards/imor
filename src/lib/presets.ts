@@ -1,0 +1,22 @@
+/** Ready-made looks and sensible defaults, so an owner can be live in about a minute. */
+
+export const THEMES = [
+  { id: "espresso", label: "Espresso", brand: "#2B1D14", accent: "#E8B04B" },
+  { id: "sage", label: "Sage", brand: "#2F4A3A", accent: "#E9D8A6" },
+  { id: "midnight", label: "Midnight", brand: "#111827", accent: "#F5C451" },
+  { id: "blush", label: "Blush", brand: "#F4D9D0", accent: "#8E3B46" },
+  { id: "ocean", label: "Ocean", brand: "#0F3D56", accent: "#7FD1C7" },
+  { id: "bordeaux", label: "Bordeaux", brand: "#5A1A2B", accent: "#F2C6A0" },
+] as const;
+
+export const KINDS = {
+  cafe: { label: "Cafe", icon: "☕", reward: "Free coffee", stamps: 10, theme: "espresso" },
+  barber: { label: "Barber", icon: "💈", reward: "Free haircut", stamps: 8, theme: "midnight" },
+  beauty: { label: "Nails & beauty", icon: "💅", reward: "£10 off your next visit", stamps: 6, theme: "blush" },
+  other: { label: "Something else", icon: "✨", reward: "Free treat", stamps: 10, theme: "sage" },
+} as const;
+
+export type Kind = keyof typeof KINDS;
+
+/** Slugs that clash with app pages. */
+export const RESERVED_SLUGS = new Set(["portal", "staff", "admin", "api", "c", "recover", "brand", "login", "signup", "app", "www", "help", "pricing"]);

@@ -1,0 +1,118 @@
+import { notFound } from "next/navigation";
+import { headers } from "next/headers";
+import type { Metadata } from "next";
+import { getBusiness, getCard } from "@/lib/store";
+import { visitsToGo } from "@/lib/loyalty";
+import { appleConfigured, googleConfigured } from "@/lib/wallet";
+import { LoyaltyCard } from "@/components/LoyaltyCard";
+import { LiveQr } from "@/components/LiveQr";
+import { CodeForm } from "@/components/CodeForm";
+import { protectAction } from "./actions";
+
+export const metadata: Metadata = { title: "My card", robots: { index: false } };
+
+export default async function CardPage({ params, searchParams }: PageProps<"/c/[id]">) {
+  const { id } = await params;
+  const sp = await searchParams;
+  const card = await getCard(id);
+  if (!card) notFound();
+  const b = (await getBusiness(card.business_id))!;
+
+  const ua = (await headers()).get("user-agent") ?? "";
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const isAndroid = /Android/i.test(ua);
+  const showGoogle = !isIOS;
+  const showApple = !isAndroid;
+  const toGo = visitsToGo(card, b);
+
+  return (
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center px-6 pb-12 pt-8">
+      {sp.new && (
+        <div className="mb-6 w-full rounded-2xl bg-good/10 px-5 py-3 text-center text-lg font-medium text-good">
+          Welcome, {card.first_name}! Your card is ready.
+        </div>
+      )}
+
+      <LoyaltyCard
+        look={b}
+        firstName={card.first_name}
+        stamps={card.stamps}
+        points={card.points}
+        rewards={card.rewards_available}
+      />
+
+      <p className="mt-6 text-center text-lg">
+        {card.rewards_available > 0 ? (
+          <span className="font-semibold">🎉 You have a reward! Show this at the counter.</span>
+        ) : (
+          <>
+            <span className="font-semibold">{toGo}</span> more {toGo === 1 ? "visit" : "visits"} to {b.reward_text.toLowerCase()}
+          </>
+        )}
+      </p>
+
+      {/* Step 1: put it in the phone wallet */}
+      {!card.wallet && (
+        <div className="mt-8 flex w-full flex-col gap-3">
+          {showApple &&
+            (appleConfigured() ? (
+              <a href={`/c/${card.id}/apple`} className="btn-primary w-full py-5">
+                <AppleIcon /> Add to Apple Wallet
+              </a>
+            ) : isIOS ? (
+              <div className="panel text-center text-ink-soft">
+                Apple Wallet is coming very soon. For now, show this page at the counter. Tip: tap Share, then
+                &ldquo;Add to Home Screen&rdquo;.
+              </div>
+            ) : null)}
+          {showGoogle && googleConfigured() && (
+            <a href={`/c/${card.id}/google`} className="btn-primary w-full py-5">
+              <GoogleWalletIcon /> Add to Google Wallet
+            </a>
+          )}
+        </div>
+      )}
+
+      {/* The code staff scan */}
+      <div className="mt-10">
+        <LiveQr cardId={card.id} rotating={card.wallet === "google"} />
+        <p className="mt-2 text-center text-sm text-ink-soft">Show this at the counter to get your stamp</p>
+      </div>
+
+      {/* Step 2 (after a visit or two): protect your stamps */}
+      {card.total_visits >= 1 && !card.email_verified && (
+        <section className="panel mt-10 w-full">
+          <h2 className="font-display text-xl font-semibold">Protect your stamps</h2>
+          <p className="mb-4 mt-1 text-ink-soft">
+            Add your email so you never lose your stamps if you lose or change your phone. We won&apos;t send you
+            spam.
+          </p>
+          <CodeForm action={protectAction.bind(null, card.id)} doneText="Your stamps are protected." cta="Protect my stamps" />
+        </section>
+      )}
+
+      <footer className="mt-auto pt-12 text-center text-xs text-ink-soft">
+        {b.name} · powered by <span className="font-semibold">iMor</span>
+      </footer>
+    </main>
+  );
+}
+
+function AppleIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.45-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.47.83-.72 0-1.82-.81-2.99-.79-1.54.02-2.96.9-3.75 2.27-1.6 2.78-.41 6.89 1.15 9.14.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.23-.02 2.01-1.12 2.76-2.23.87-1.28 1.23-2.52 1.25-2.58-.03-.01-2.38-.91-2.4-3.67zM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.01.61-2.66 1.37-.58.67-1.1 1.76-.96 2.8 1.01.08 2.05-.52 2.68-1.28z" />
+    </svg>
+  );
+}
+
+function GoogleWalletIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden>
+      <rect x="3" y="5" width="18" height="14" rx="3" fill="#4285F4" />
+      <rect x="3" y="8" width="18" height="3" fill="#34A853" />
+      <rect x="3" y="11" width="18" height="3" fill="#FBBC04" />
+      <rect x="3" y="14" width="18" height="2" fill="#EA4335" />
+    </svg>
+  );
+}

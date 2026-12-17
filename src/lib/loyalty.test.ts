@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { addVisit, applyRuleChange, canStampNow, ukDayKey, type Rules } from "./loyalty";
+
+const stamps10: Rules = { mode: "stamps", stamps_required: 10, points_per_visit: 10, points_required: 100, max_stamps_per_day: 1 };
+const zero = { stamps: 0, points: 0, rewards_available: 0 };
+
+describe("addVisit", () => {
+  it("adds a stamp", () => {
+    expect(addVisit(zero, stamps10)).toEqual({ stamps: 1, points: 0, rewards_available: 0 });
+  });
+  it("turns the 10th stamp into a reward and resets", () => {
+    expect(addVisit({ ...zero, stamps: 9 }, stamps10)).toEqual({ stamps: 0, points: 0, rewards_available: 1 });
+  });
+  it("works in points mode", () => {
+    const pts: Rules = { ...stamps10, mode: "points" };
+    expect(addVisit({ ...zero, points: 95 }, pts)).toEqual({ stamps: 0, points: 5, rewards_available: 1 });
+  });
+});
+
+describe("applyRuleChange never removes progress", () => {
+  it("10 -> 5: customer on 7 gets a reward now and keeps 2", () => {
+    const r = applyRuleChange({ ...zero, stamps: 7 }, stamps10, { ...stamps10, stamps_required: 5 });
+    expect(r).toEqual({ stamps: 2, points: 0, rewards_available: 1 });
+  });
+  it("10 -> 12: stamps carry over", () => {
+    const r = applyRuleChange({ ...zero, stamps: 7 }, stamps10, { ...stamps10, stamps_required: 12 });
+    expect(r).toEqual({ stamps: 7, points: 0, rewards_available: 0 });
+  });
+  it("existing rewards are kept", () => {
+    const r = applyRuleChange({ stamps: 3, points: 0, rewards_available: 2 }, stamps10, { ...stamps10, stamps_required: 3 });
+    expect(r.rewards_available).toBe(3);
+  });
+  it("stamps -> points converts at the owner's rate", () => {
+    const r = applyRuleChange({ ...zero, stamps: 4 }, stamps10, { ...stamps10, mode: "points", points_per_visit: 15 });
+    expect(r).toEqual({ stamps: 0, points: 60, rewards_available: 0 });
+  });
+  it("points -> stamps rounds up in the customer's favour", () => {
+    const pts: Rules = { ...stamps10, mode: "points" };
+    const r = applyRuleChange({ ...zero, points: 41 }, pts, stamps10);
+    expect(r.stamps).toBe(5);
+  });
+});
+
+describe("daily limit", () => {
+  it("allows 1 per day by default", () => {
+    expect(canStampNow(0, stamps10)).toBe(true);
+    expect(canStampNow(1, stamps10)).toBe(false);
+  });
+  it("uses UK time for the day boundary", () => {
+    // 23:30 UTC on 30 June is 00:30 BST on 1 July
+    expect(ukDayKey(new Date("2027-06-30T23:30:00Z"))).toBe("01/07/2027");
+  });
+});

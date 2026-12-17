@@ -1,0 +1,153 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { one, q } from "@/lib/db";
+import { checkSecret, hashSecret } from "@/lib/crypto";
+import { clearOwner, setOwnerSession } from "@/lib/session";
+import { requireBusiness, requireOwner } from "@/lib/owner";
+import { changeRules, getBusiness, uniqueSlug } from "@/lib/store";
+import { KINDS, THEMES, type Kind } from "@/lib/presets";
+import { onBusinessChanged } from "@/lib/wallet";
+
+type FormState = { error?: string; ok?: string };
+
+// ---------- Sign up / log in ----------
+
+export async function signup(_p: FormState, fd: FormData): Promise<FormState> {
+  const name = String(fd.get("name") ?? "").trim();
+  const email = String(fd.get("email") ?? "").trim().toLowerCase();
+  const password = String(fd.get("password") ?? "");
+  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Please fill in your name and email." };
+  if (password.length < 8) return { error: "Password needs at least 8 characters." };
+  if (await one("select 1 from owners where email = $1", [email])) return { error: "That email already has an account. Log in instead." };
+  const [o] = await q<{ id: string }>(
+    "insert into owners (email, name, password_hash) values ($1,$2,$3) returning id",
+    [email, name, hashSecret(password)],
+  );
+  await setOwnerSession({ ownerId: o.id, businessId: null, email });
+  redirect("/portal/setup");
+}
+
+export async function login(_p: FormState, fd: FormData): Promise<FormState> {
+  const email = String(fd.get("email") ?? "").trim().toLowerCase();
+  const password = String(fd.get("password") ?? "");
+  const o = await one<{ id: string; business_id: string | null; password_hash: string }>(
+    "select id, business_id, password_hash from owners where email = $1",
+    [email],
+  );
+  if (!o || !checkSecret(password, o.password_hash)) {
+    await new Promise((r) => setTimeout(r, 600));
+    return { error: "Email or password is wrong." };
+  }
+  await setOwnerSession({ ownerId: o.id, businessId: o.business_id, email });
+  redirect("/portal");
+}
+
+export async function logout() {
+  await clearOwner();
+  redirect("/portal/login");
+}
+
+// ---------- First-time setup ----------
+
+export async function createBusiness(_p: FormState, fd: FormData): Promise<FormState> {
+  const o = await requireOwner();
+  if (o.businessId) redirect("/portal");
+  const name = String(fd.get("business_name") ?? "").trim().slice(0, 60);
+  const kind = (String(fd.get("kind") ?? "cafe") as Kind) in KINDS ? (String(fd.get("kind")) as Kind) : "cafe";
+  if (!name) return { error: "What's your shop called?" };
+  const preset = KINDS[kind];
+  const theme = THEMES.find((t) => t.id === preset.theme)!;
+  const slug = await uniqueSlug(name);
+  const [b] = await q<{ id: string }>(
+    `insert into businesses (slug, name, kind, brand_color, accent_color, reward_text, stamps_required)
+     values ($1,$2,$3,$4,$5,$6,$7) returning id`,
+    [slug, name, kind, theme.brand, theme.accent, preset.reward, preset.stamps],
+  );
+  await q("update owners set business_id = $2 where id = $1", [o.ownerId, b.id]);
+  await setOwnerSession({ ownerId: o.ownerId, businessId: b.id, email: o.email });
+  redirect("/portal/card?welcome=1");
+}
+
+// ---------- Card design + rules ----------
+
+const hex = (v: FormDataEntryValue | null, fallback: string) => {
+  const s = String(v ?? "");
+  return /^#[0-9a-fA-F]{6}$/.test(s) ? s : fallback;
+};
+const int = (v: FormDataEntryValue | null, min: number, max: number, fallback: number) => {
+  const n = parseInt(String(v ?? ""), 10);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+};
+
+export async function saveCard(_p: FormState, fd: FormData): Promise<FormState> {
+  const b = await requireBusiness();
+
+  const name = String(fd.get("name") ?? "").trim().slice(0, 60) || b.name;
+  const reward = String(fd.get("reward_text") ?? "").trim().slice(0, 60) || b.reward_text;
+  const brand = hex(fd.get("brand_color"), b.brand_color);
+  const accent = hex(fd.get("accent_color"), b.accent_color);
+  const welcome = int(fd.get("welcome_stamps"), 0, 5, b.welcome_stamps);
+
+  // Logo upload (stored in the database; served from /api/logo/<id>)
+  let logoUrl = b.logo_url;
+  const logo = fd.get("logo");
+  if (logo && typeof logo !== "string" && logo.size > 0) {
+    if (logo.size > 1_000_000) return { error: "Logo is too big. Please use one under 1 MB." };
+    if (!/^image\/(png|jpeg|webp)$/.test(logo.type)) return { error: "Logo must be a PNG or JPG." };
+    const data = Buffer.from(await logo.arrayBuffer()).toString("base64");
+    await q(
+      `insert into business_logos (business_id, mime, data_b64) values ($1,$2,$3)
+       on conflict (business_id) do update set mime = excluded.mime, data_b64 = excluded.data_b64, updated_at = now()`,
+      [b.id, logo.type, data],
+    );
+    logoUrl = `${process.env.APP_URL ?? ""}/api/logo/${b.id}?v=${Date.now().toString(36)}`;
+  }
+  if (fd.get("remove_logo") === "1") {
+    await q("delete from business_logos where business_id = $1", [b.id]);
+    logoUrl = null;
+  }
+
+  await q(
+    `update businesses set name=$2, reward_text=$3, brand_color=$4, accent_color=$5, welcome_stamps=$6, logo_url=$7 where id=$1`,
+    [b.id, name, reward, brand, accent, welcome, logoUrl],
+  );
+
+  // Rules: re-applied to every card without taking anything away.
+  const mode = fd.get("mode") === "points" ? "points" : "stamps";
+  const next = {
+    mode: mode as "stamps" | "points",
+    stamps_required: int(fd.get("stamps_required"), 2, 50, b.stamps_required),
+    points_per_visit: int(fd.get("points_per_visit"), 1, 1000, b.points_per_visit),
+    points_required: int(fd.get("points_required"), 1, 100000, b.points_required),
+    max_stamps_per_day: int(fd.get("max_stamps_per_day"), 1, 5, b.max_stamps_per_day),
+  };
+  const fresh = (await getBusiness(b.id))!;
+  const moved = await changeRules(fresh, next);
+  void onBusinessChanged((await getBusiness(b.id))!);
+
+  revalidatePath("/portal", "layout");
+  return { ok: moved > 0 ? `Saved. ${moved} customer cards updated, nobody lost any stamps.` : "Saved." };
+}
+
+// ---------- Staff ----------
+
+export async function addStaff(_p: FormState, fd: FormData): Promise<FormState> {
+  const b = await requireBusiness();
+  const name = String(fd.get("name") ?? "").trim().slice(0, 30);
+  const pin = String(fd.get("pin") ?? "");
+  if (!name) return { error: "Add a name." };
+  if (!/^\d{4}$/.test(pin)) return { error: "PIN must be 4 numbers." };
+  const others = await q<{ pin_hash: string }>("select pin_hash from staff where business_id = $1 and active", [b.id]);
+  if (others.some((s) => checkSecret(pin, s.pin_hash))) return { error: "Someone already uses that PIN. Pick another." };
+  await q("insert into staff (business_id, name, pin_hash) values ($1,$2,$3)", [b.id, name, hashSecret(pin)]);
+  revalidatePath("/portal/staff");
+  return { ok: `${name} added.` };
+}
+
+export async function removeStaff(staffId: string) {
+  const b = await requireBusiness();
+  await q("update staff set active = false where id = $1 and business_id = $2", [staffId, b.id]);
+  revalidatePath("/portal/staff");
+}
