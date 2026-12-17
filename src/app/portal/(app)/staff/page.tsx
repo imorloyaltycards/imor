@@ -1,3 +1,4 @@
+import { learnAppUrl } from "@/lib/url";
 import { q } from "@/lib/db";
 import { requireBusiness } from "@/lib/owner";
 import { ActionForm } from "@/components/ActionForm";
@@ -11,7 +12,7 @@ export default async function StaffPage() {
     "select id, name, created_at from staff where business_id = $1 and active order by created_at",
     [b.id],
   );
-  const appUrl = process.env.APP_URL ?? "";
+  const appUrl = await learnAppUrl();
 
   return (
     <div className="grid gap-8 lg:grid-cols-2">

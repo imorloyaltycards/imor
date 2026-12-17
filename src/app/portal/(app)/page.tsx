@@ -1,3 +1,4 @@
+import { learnAppUrl } from "@/lib/url";
 import Link from "next/link";
 import { requireBusiness } from "@/lib/owner";
 import { dashboardStats } from "@/lib/store";
@@ -8,7 +9,7 @@ export const metadata = { title: "Home" };
 export default async function Dashboard() {
   const b = await requireBusiness();
   const s = await dashboardStats(b.id);
-  const appUrl = process.env.APP_URL ?? "";
+  const appUrl = await learnAppUrl();
 
   const tiles = [
     { label: "Visits today", value: s.visits_today },

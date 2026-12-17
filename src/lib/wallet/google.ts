@@ -1,3 +1,4 @@
+import { appUrl } from "../url";
 import "server-only";
 import fs from "node:fs";
 import { SignJWT, importPKCS8 } from "jose";
@@ -35,7 +36,6 @@ function sa(): ServiceAccount {
 }
 
 const issuer = () => process.env.GOOGLE_WALLET_ISSUER_ID!;
-const appUrl = () => process.env.APP_URL ?? "http://localhost:3000";
 
 export const classId = (b: Business) => `${issuer()}.imor_${b.slug.replace(/[^a-z0-9]/g, "_")}`;
 export const objectId = (c: Card) => `${issuer()}.card_${c.id.replace(/-/g, "")}`;

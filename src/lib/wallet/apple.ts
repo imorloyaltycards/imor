@@ -1,3 +1,4 @@
+import { appUrl } from "../url";
 import "server-only";
 import crypto from "node:crypto";
 import { PKPass } from "passkit-generator";
@@ -28,7 +29,6 @@ export function appleConfigured() {
 }
 
 const b64 = (name: string) => Buffer.from(process.env[name] ?? "", "base64");
-const appUrl = () => process.env.APP_URL ?? "http://localhost:3000";
 
 export const newAppleAuthToken = () => crypto.randomBytes(24).toString("hex");
 

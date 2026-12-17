@@ -1,3 +1,4 @@
+import { learnAppUrl } from "@/lib/url";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import type { Metadata } from "next";
@@ -14,6 +15,7 @@ export const metadata: Metadata = { title: "My card", robots: { index: false } }
 
 export default async function CardPage({ params, searchParams }: PageProps<"/c/[id]">) {
   const { id } = await params;
+  await learnAppUrl();
   const sp = await searchParams;
   const card = await getCard(id);
   if (!card) notFound();

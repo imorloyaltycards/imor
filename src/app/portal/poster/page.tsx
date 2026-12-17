@@ -1,3 +1,4 @@
+import { learnAppUrl } from "@/lib/url";
 import Link from "next/link";
 import QRCode from "qrcode";
 import { requireBusiness } from "@/lib/owner";
@@ -9,7 +10,7 @@ export const metadata = { title: "QR poster" };
 /** Printable counter poster (A4/A5). The QR opens the shop's join page. */
 export default async function PosterPage() {
   const b = await requireBusiness();
-  const url = `${process.env.APP_URL ?? "http://localhost:3000"}/${b.slug}`;
+  const url = `${await learnAppUrl()}/${b.slug}`;
   const qr = await QRCode.toString(url, { type: "svg", margin: 0, color: { dark: b.brand_color, light: "#00000000" } });
   const fg = textOn(b.brand_color);
 

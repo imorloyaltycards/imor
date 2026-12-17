@@ -1,5 +1,6 @@
 "use server";
 
+import { learnAppUrl } from "@/lib/url";
 import { background } from "@/lib/background";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -103,7 +104,7 @@ export async function saveCard(_p: FormState, fd: FormData): Promise<FormState> 
        on conflict (business_id) do update set mime = excluded.mime, data_b64 = excluded.data_b64, updated_at = now()`,
       [b.id, logo.type, data],
     );
-    logoUrl = `${process.env.APP_URL ?? ""}/api/logo/${b.id}?v=${Date.now().toString(36)}`;
+    logoUrl = `${await learnAppUrl()}/api/logo/${b.id}?v=${Date.now().toString(36)}`;
   }
   if (fd.get("remove_logo") === "1") {
     await q("delete from business_logos where business_id = $1", [b.id]);

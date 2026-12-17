@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { q } from "@/lib/db";
 import { checkSecret } from "@/lib/crypto";
+import { learnAppUrl } from "@/lib/url";
 import { clearStaff, getOwner, getStaff, setStaffSession } from "@/lib/session";
 import { getBusiness, getBusinessBySlug, redeem, stamp, undo, type Card } from "@/lib/store";
 
@@ -62,6 +63,7 @@ export async function staffLogout() {
 }
 
 export async function scanAction(raw: string): Promise<ScanView> {
+  await learnAppUrl();
   const w = await who();
   if (!w) return { ok: false, error: "signed_out" };
   const b = (await getBusiness(w.businessId))!;

@@ -1,3 +1,4 @@
+import { learnAppUrl } from "@/lib/url";
 import { redirect } from "next/navigation";
 import { q } from "@/lib/db";
 import { getBusiness, getCard } from "@/lib/store";
@@ -8,6 +9,7 @@ import { track } from "@/lib/metrics";
 /** "Add to Apple Wallet": downloads the .pkpass, which iPhone opens straight into Wallet. */
 export async function GET(_req: Request, ctx: RouteContext<"/c/[id]/apple">) {
   const { id } = await ctx.params;
+  await learnAppUrl();
   const card = await getCard(id);
   if (!card || !appleConfigured()) redirect(`/c/${id}`);
   const b = (await getBusiness(card.business_id))!;

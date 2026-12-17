@@ -3,6 +3,7 @@ import { safeEqual } from "@/lib/crypto";
 import { getBusiness, type Card } from "@/lib/store";
 import { appleConfigured } from "@/lib/wallet";
 import { buildPkpass } from "@/lib/wallet/apple";
+import { learnAppUrl } from "@/lib/url";
 
 /**
  * Apple Wallet web service (PassKit). iPhones call these to register for
@@ -71,6 +72,7 @@ export async function DELETE(req: Request, ctx: Ctx) {
 
 export async function GET(req: Request, ctx: Ctx) {
   if (!appleConfigured()) return new Response(null, { status: 404 });
+  await learnAppUrl();
   const p = (await ctx.params).path;
 
   // Which of this device's cards changed?

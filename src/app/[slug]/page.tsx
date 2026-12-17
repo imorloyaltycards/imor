@@ -1,3 +1,4 @@
+import { learnAppUrl } from "@/lib/url";
 import { notFound, redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import type { Metadata } from "next";
@@ -14,6 +15,7 @@ export async function generateMetadata({ params }: PageProps<"/[slug]">): Promis
 
 export default async function JoinPage({ params }: PageProps<"/[slug]">) {
   const { slug } = await params;
+  await learnAppUrl();
   const b = await getBusinessBySlug(slug);
   if (!b) notFound();
 
