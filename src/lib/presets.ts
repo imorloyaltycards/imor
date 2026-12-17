@@ -11,6 +11,7 @@ export const THEMES = [
 
 export const KINDS = {
   cafe: { label: "Cafe", icon: "☕", reward: "Free coffee", stamps: 10, theme: "espresso" },
+  restaurant: { label: "Restaurant", icon: "🍽️", reward: "Free dessert", stamps: 5, theme: "bordeaux" },
   barber: { label: "Barber", icon: "💈", reward: "Free haircut", stamps: 8, theme: "midnight" },
   nails: { label: "Nail bar", icon: "💅", reward: "Free nail art", stamps: 6, theme: "blush" },
   beauty: { label: "Beauty salon", icon: "💆", reward: "£10 off your next visit", stamps: 6, theme: "bordeaux" },
