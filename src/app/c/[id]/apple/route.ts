@@ -3,6 +3,7 @@ import { q } from "@/lib/db";
 import { getBusiness, getCard } from "@/lib/store";
 import { appleConfigured } from "@/lib/wallet";
 import { buildPkpass, newAppleAuthToken } from "@/lib/wallet/apple";
+import { track } from "@/lib/metrics";
 
 /** "Add to Apple Wallet": downloads the .pkpass, which iPhone opens straight into Wallet. */
 export async function GET(_req: Request, ctx: RouteContext<"/c/[id]/apple">) {
@@ -14,6 +15,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/c/[id]/apple">) {
   if (!card.apple_auth_token || card.wallet !== "apple") {
     await q("update cards set wallet = 'apple', apple_auth_token = $2 where id = $1", [card.id, token]);
   }
+  track("wallet_apple", b.id, card.id);
   const buf = await buildPkpass(b, { ...card, apple_auth_token: token });
   return new Response(new Uint8Array(buf), {
     headers: {

@@ -132,6 +132,17 @@ create table if not exists business_logos (
   updated_at  timestamptz not null default now()
 );
 
+-- Funnel/speed measurements for case studies (no personal data).
+create table if not exists metrics (
+  id          bigint generated always as identity primary key,
+  business_id uuid references businesses(id) on delete cascade,
+  card_id     uuid references cards(id) on delete set null,
+  kind        text not null,   -- join_page_view, card_view, wallet_google, wallet_apple, scan_failed
+  detail      text,            -- e.g. failure reason
+  created_at  timestamptz not null default now()
+);
+create index if not exists metrics_business_idx on metrics(business_id, kind, created_at desc);
+
 -- Keys the app generates for itself (e.g. the login-cookie signing key).
 create table if not exists app_secrets (
   name  text primary key,

@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import type { Metadata } from "next";
 import { createCard, getBusinessBySlug, getCard, joinStatus } from "@/lib/store";
 import { LoyaltyCard } from "@/components/LoyaltyCard";
+import { track } from "@/lib/metrics";
 
 /** Customer join page: the counter QR code points here. First name only, one button. */
 
@@ -21,6 +22,7 @@ export default async function JoinPage({ params }: PageProps<"/[slug]">) {
   if (existing && (await getCard(existing))) redirect(`/c/${existing}`);
 
   const status = await joinStatus(b);
+  track("join_page_view", b.id);
 
   async function join(formData: FormData) {
     "use server";

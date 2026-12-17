@@ -8,6 +8,7 @@ import { LoyaltyCard } from "@/components/LoyaltyCard";
 import { LiveQr } from "@/components/LiveQr";
 import { CodeForm } from "@/components/CodeForm";
 import { protectAction } from "./actions";
+import { track } from "@/lib/metrics";
 
 export const metadata: Metadata = { title: "My card", robots: { index: false } };
 
@@ -17,6 +18,7 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
   const card = await getCard(id);
   if (!card) notFound();
   const b = (await getBusiness(card.business_id))!;
+  track("card_view", b.id, card.id);
 
   const ua = (await headers()).get("user-agent") ?? "";
   const isIOS = /iPhone|iPad|iPod/i.test(ua);

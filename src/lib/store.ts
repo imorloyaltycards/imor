@@ -5,6 +5,7 @@ import { newCardCode, newTotpSecret, verifyTotp } from "./crypto";
 import { addVisit, applyRuleChange, canStampNow, type Progress, type Rules } from "./loyalty";
 import { onCardChanged } from "./wallet";
 import { RESERVED_SLUGS } from "./presets";
+import { track } from "./metrics";
 
 export type Business = {
   id: string;
@@ -192,8 +193,14 @@ async function stampsToday(t: Q, cardId: string) {
 
 export async function stamp(b: Business, raw: string, staffId: string | null): Promise<ScanResult> {
   const { card, otpOk } = await findCardForStaff(b.id, raw);
-  if (!card) return { ok: false, error: "not_found" };
-  if (!otpOk) return { ok: false, error: "expired_code", card };
+  if (!card) {
+    track("scan_failed", b.id, null, "not_found");
+    return { ok: false, error: "not_found" };
+  }
+  if (!otpOk) {
+    track("scan_failed", b.id, card.id, "expired_code");
+    return { ok: false, error: "expired_code", card };
+  }
 
   const res = await tx(async (t) => {
     const [c] = await t<Card>("select * from cards where id = $1 for update", [card.id]);
@@ -213,6 +220,7 @@ export async function stamp(b: Business, raw: string, staffId: string | null): P
     return { ok: true as const, card: u, eventId: e.id, rewardJustEarned: after.rewards_available > before.rewards_available };
   });
   if (res.ok) background(() => onCardChanged(b, res.card));
+  else track("scan_failed", b.id, res.card?.id ?? null, res.error);
   return res;
 }
 
