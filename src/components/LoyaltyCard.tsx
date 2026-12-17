@@ -89,7 +89,7 @@ export function LoyaltyCard({
                       : { borderColor: `${fg}70`, color: `${fg}90` }
                   }
                 >
-                  {filled ? "✓" : "·"}
+                  {filled ? "✓" : i === total - 1 ? "🎁" : "·"}
                 </div>
               );
             })}

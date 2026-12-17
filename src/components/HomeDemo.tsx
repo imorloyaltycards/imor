@@ -7,7 +7,7 @@ import { useState } from "react";
  * Purely illustrative: nothing is saved and no real card is touched.
  */
 const KINDS = {
-  cafe: { label: "Café", shop: "Larks Café", reward: "Free coffee on your 10th visit", goal: 9, color: "#543623" },
+  cafe: { label: "Café", shop: "Larks Café", reward: "Free coffee on your 10th visit", goal: 10, color: "#543623" },
   barber: { label: "Barber", shop: "The Barber Studio", reward: "Free haircut after 8 visits", goal: 8, color: "#222a36" },
   beauty: { label: "Beauty", shop: "Polished Beauty", reward: "£10 off after 6 visits", goal: 6, color: "#823b61" },
   restaurant: { label: "Restaurant", shop: "The Local Kitchen", reward: "Free dessert after 5 visits", goal: 5, color: "#235447" },
@@ -93,7 +93,7 @@ export function HomeDemo() {
                 key={i}
                 className={`grid aspect-square place-items-center rounded-full text-xl leading-none ${i < count ? "bg-[#f4cd91] font-black text-[#573727]" : "border border-dashed border-white/50"}`}
               >
-                {i < count ? "✓" : "·"}
+                {i < count ? "✓" : i === k.goal - 1 ? "🎁" : "·"}
               </span>
             ))}
           </div>

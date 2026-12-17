@@ -10,7 +10,7 @@ const secondary = "inline-flex items-center justify-center rounded-xl border bor
 const wrap = "mx-auto w-full max-w-[1200px] px-5 sm:px-9";
 const title = "text-4xl font-extrabold leading-[1.04] tracking-[-0.055em] sm:text-5xl";
 const eyebrow = "mb-4 block text-sm font-extrabold tracking-[.12em] text-[#6826d4]";
-const look = {name:"Larks Café",logo_url:null,brand_color:"#543623",accent_color:"#f4cd91",reward_text:"Free 10th coffee",mode:"stamps" as const,stamps_required:9,points_required:100};
+const look = {name:"Larks Café",logo_url:null,brand_color:"#543623",accent_color:"#f4cd91",reward_text:"Free 10th coffee",mode:"stamps" as const,stamps_required:10,points_required:100};
 const industries = [
   ["cafe.jpg","Cafés & restaurants","A free coffee, dessert or meal reward."],
   ["barber.jpg","Barbers & salons","Reward repeat appointments and visits."],
