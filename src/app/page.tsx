@@ -24,8 +24,8 @@ export default function Home() {
     <div className="flex flex-1 flex-col">
       {/* Header */}
       <header className="sticky top-0 z-20 bg-cream/85 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-4">
-          <Wordmark />
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-3 sm:px-6 sm:py-4">
+          <Wordmark className="text-[40px] sm:text-[52px]" />
           <nav className="flex items-center gap-1 sm:gap-2">
             <a href="#how" className="hidden rounded-xl px-3 py-2 font-medium text-ink-soft hover:bg-paper md:block">
               How it works
@@ -199,7 +199,7 @@ export default function Home() {
 
       <footer className="mt-auto border-t border-line px-6 py-10">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 text-sm text-ink-soft">
-          <Wordmark />
+          <Wordmark className="text-[40px]" />
           <span>Made in Aldershot for local shops</span>
         </div>
       </footer>

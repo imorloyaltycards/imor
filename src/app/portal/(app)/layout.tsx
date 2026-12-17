@@ -17,7 +17,7 @@ export default async function PortalLayout({ children }: LayoutProps<"/portal">)
       <header className="border-b border-line bg-paper/80 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
           <div className="flex items-center gap-4">
-            <Wordmark href="/portal" tagline={false} />
+            <Wordmark href="/portal" tagline={false} className="text-[34px]" />
             <span className="hidden text-ink-soft sm:inline">{b.name}</span>
           </div>
           <div className="flex items-center gap-2">

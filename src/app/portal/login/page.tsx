@@ -9,7 +9,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/portal/log
   const isSignup = (await searchParams).new === "1";
   return (
     <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center px-6 py-12">
-      <Wordmark className="mb-10" />
+      <Wordmark className="mb-10 text-[44px]" />
       <h1 className="font-display text-3xl font-semibold">{isSignup ? "Start free" : "Welcome back"}</h1>
       <p className="mb-6 mt-1 text-ink-soft">{isSignup ? "30 days free. No card needed." : "Log in to your shop."}</p>
 
