@@ -24,7 +24,7 @@ export default async function SetupPage() {
           <legend className="label">What kind of shop?</legend>
           <div className="grid grid-cols-2 gap-3">
             {Object.entries(KINDS).map(([k, v], i) => (
-              <label key={k} className="cursor-pointer last:col-span-2">
+              <label key={k} className="cursor-pointer">
                 <input type="radio" name="kind" value={k} defaultChecked={i === 0} className="peer sr-only" />
                 <div className="flex flex-col items-center gap-1 rounded-2xl border-2 border-line bg-paper px-3 py-5 text-center transition peer-checked:border-ink peer-checked:shadow-md">
                   <span className="text-3xl">{v.icon}</span>

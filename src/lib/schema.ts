@@ -14,7 +14,7 @@ create table if not exists businesses (
   id               uuid primary key default gen_random_uuid(),
   slug             text not null unique,            -- imor.co.uk/<slug>
   name             text not null,
-  kind             text not null default 'cafe',    -- cafe | barber | beauty | drycleaner | other
+  kind             text not null default 'cafe',    -- cafe | barber | nails | beauty | drycleaner | other
   -- Card look
   logo_url         text,
   brand_color      text not null default '#2B1D14', -- card background
