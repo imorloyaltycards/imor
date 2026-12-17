@@ -1,6 +1,8 @@
 import "server-only";
 import { cookies } from "next/headers";
+import crypto from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
+import { one, q } from "./db";
 
 /**
  * Signed cookie sessions for owners and staff.
@@ -9,11 +11,23 @@ import { SignJWT, jwtVerify } from "jose";
  *        so they don't have to keep typing it in.
  */
 
-const secret = () => {
-  const s = process.env.SESSION_SECRET;
-  if (!s && process.env.NODE_ENV === "production") throw new Error("SESSION_SECRET is not set");
-  return new TextEncoder().encode(s ?? "dev-only-secret-change-me-dev-only-secret");
-};
+/**
+ * Signing key: SESSION_SECRET if set, otherwise a random key generated once and kept
+ * in the database (so nobody has to create or paste one by hand).
+ */
+let cachedKey: Uint8Array | null = null;
+async function secret(): Promise<Uint8Array> {
+  if (cachedKey) return cachedKey;
+  let s = process.env.SESSION_SECRET;
+  if (!s) {
+    await q("insert into app_secrets (name, value) values ('session', $1) on conflict (name) do nothing", [
+      crypto.randomBytes(32).toString("hex"),
+    ]);
+    s = (await one<{ value: string }>("select value from app_secrets where name = 'session'"))!.value;
+  }
+  cachedKey = new TextEncoder().encode(s);
+  return cachedKey;
+}
 
 export type OwnerSession = { kind: "owner"; ownerId: string; businessId: string | null; email: string };
 export type StaffSession = { kind: "staff"; staffId: string; businessId: string; name: string };
@@ -26,14 +40,14 @@ async function sign(payload: Record<string, unknown>, days: number) {
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${days}d`)
-    .sign(secret());
+    .sign(await secret());
 }
 
 async function read<T>(name: string): Promise<T | null> {
   const token = (await cookies()).get(name)?.value;
   if (!token) return null;
   try {
-    return (await jwtVerify(token, secret())).payload as T;
+    return (await jwtVerify(token, await secret())).payload as T;
   } catch {
     return null;
   }

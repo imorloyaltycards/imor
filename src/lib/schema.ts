@@ -131,4 +131,10 @@ create table if not exists business_logos (
   data_b64    text not null,
   updated_at  timestamptz not null default now()
 );
+
+-- Keys the app generates for itself (e.g. the login-cookie signing key).
+create table if not exists app_secrets (
+  name  text primary key,
+  value text not null
+);
 `;

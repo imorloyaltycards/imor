@@ -1,4 +1,5 @@
 import "server-only";
+import fs from "node:fs";
 import { SignJWT, importPKCS8 } from "jose";
 import type { Business, Card } from "../store";
 import { progressLabel, rulesOf } from "./shared";
@@ -8,7 +9,8 @@ import { progressLabel, rulesOf } from "./shared";
  *
  * Needs two environment variables (see SETUP.md):
  *   GOOGLE_WALLET_ISSUER_ID            the number shown in the Google Pay & Wallet Console
- *   GOOGLE_WALLET_SERVICE_ACCOUNT_B64  the service account JSON key, base64 encoded
+ *   GOOGLE_WALLET_SERVICE_ACCOUNT_FILE path to the service account JSON key (Cloud Run: mounted from Secret Manager)
+ *     or GOOGLE_WALLET_SERVICE_ACCOUNT_B64 the same file, base64 encoded
  *
  * One loyalty *class* per shop (its look), one loyalty *object* per customer card.
  * The QR code on the pass rotates every 30 seconds (TOTP), so a screenshot or a
@@ -18,11 +20,17 @@ import { progressLabel, rulesOf } from "./shared";
 type ServiceAccount = { client_email: string; private_key: string };
 
 export function googleConfigured() {
-  return Boolean(process.env.GOOGLE_WALLET_ISSUER_ID && process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_B64);
+  return Boolean(
+    process.env.GOOGLE_WALLET_ISSUER_ID &&
+      (process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_FILE || process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_B64),
+  );
 }
 
 function sa(): ServiceAccount {
-  const raw = Buffer.from(process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_B64!, "base64").toString("utf8");
+  const file = process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_FILE;
+  const raw = file
+    ? fs.readFileSync(file, "utf8")
+    : Buffer.from(process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_B64!, "base64").toString("utf8");
   return JSON.parse(raw);
 }
 
