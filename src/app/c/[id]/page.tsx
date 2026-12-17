@@ -55,12 +55,13 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
         )}
       </p>
 
-      {/* Step 1: put it in the phone wallet */}
-      {!card.wallet && (
+      {/* Step 1: put it in the phone wallet. Always offered: we can't tell whether an
+          earlier attempt actually finished, and re-adding the same card is harmless. */}
+      {(
         <div className="mt-8 flex w-full flex-col gap-3">
           {showApple &&
             (appleConfigured() ? (
-              <a href={`/c/${card.id}/apple`} className="btn-primary w-full py-5">
+              <a href={`/c/${card.id}/apple`} className={card.wallet ? "btn-ghost w-full" : "btn-primary w-full py-5"}>
                 <AppleIcon /> Add to Apple Wallet
               </a>
             ) : isIOS ? (
@@ -70,7 +71,7 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
               </div>
             ) : null)}
           {showGoogle && googleConfigured() && (
-            <a href={`/c/${card.id}/google`} className="btn-primary w-full py-5">
+            <a href={`/c/${card.id}/google`} className={card.wallet ? "btn-ghost w-full" : "btn-primary w-full py-5"}>
               <GoogleWalletIcon /> Add to Google Wallet
             </a>
           )}
