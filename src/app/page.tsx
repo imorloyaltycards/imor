@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import { LoyaltyCard } from "@/components/LoyaltyCard";
 import { HomeDemo } from "@/components/HomeDemo";
 import { Wordmark } from "@/components/Wordmark";
@@ -97,6 +98,24 @@ export default function Home() {
             ))}
           </div>
         </div>
+      </section>
+
+      {/* Real shop */}
+      <section className="mx-auto w-full max-w-6xl px-6 pt-16 sm:pt-24">
+        <figure className="relative overflow-hidden rounded-[2rem] shadow-xl">
+          <Image
+            src="/brand/larks-counter.jpg"
+            alt="A smiling barista serving customers at the Larks Café counter"
+            width={1448}
+            height={1086}
+            sizes="(min-width: 1152px) 1104px, 100vw"
+            className="aspect-[4/3] h-auto w-full object-cover sm:aspect-[16/9]"
+          />
+          <figcaption className="bg-ink px-6 py-6 text-white sm:absolute sm:inset-x-0 sm:bottom-0 sm:bg-transparent sm:bg-gradient-to-t sm:from-black/75 sm:via-black/35 sm:to-transparent sm:px-10 sm:pb-9 sm:pt-24">
+            <div className="font-display text-2xl font-semibold sm:text-4xl">Made for real local shops.</div>
+            <p className="mt-2 max-w-xl text-base text-white/85 sm:text-lg">Larks Café in Aldershot is our first iMor shop. Their regulars carry their card in their phone.</p>
+          </figcaption>
+        </figure>
       </section>
 
       {/* Demo */}
