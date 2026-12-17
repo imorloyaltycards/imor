@@ -45,10 +45,12 @@ async function withWorkersClient<R>(fn: (s: Sql) => Promise<R>): Promise<R> {
 }
 
 async function makeNodeDriver(): Promise<Driver> {
-  if (process.env.DATABASE_URL) {
+  // Trimmed: secrets uploaded from a text file often end with a newline.
+  const url = process.env.DATABASE_URL?.trim();
+  if (url) {
     const { default: postgres } = await import("postgres");
     // prepare:false is required for Supabase's transaction pooler (port 6543).
-    const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 5, onnotice: () => {}, ssl: /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL) ? false : "require" });
+    const sql = postgres(url, { prepare: false, max: 5, onnotice: () => {}, ssl: /localhost|127\.0\.0\.1/.test(url) ? false : "require" });
     if (process.env.DB_AUTO_MIGRATE !== "false") await sql.unsafe(SCHEMA);
     return { q: wrap(sql), tx: (fn) => sql.begin((t) => fn(wrap(t as unknown as Sql))) as never };
   }
