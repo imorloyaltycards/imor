@@ -18,7 +18,9 @@ export async function learnAppUrl(): Promise<string> {
       const h = await headers();
       const host = h.get("x-forwarded-host") ?? h.get("host");
       const proto = (h.get("x-forwarded-proto") ?? (host?.startsWith("localhost") ? "http" : "https")).split(",")[0];
-      if (host) learned = `${proto}://${host}`;
+      // Once the real domain has been seen, don't fall back to the raw Cloud Run address.
+      const isRaw = (x: string) => x.endsWith(".run.app");
+      if (host && !(isRaw(host) && learned && !isRaw(learned))) learned = `${proto}://${host}`;
     } catch {
       /* outside a request: keep what we have */
     }
