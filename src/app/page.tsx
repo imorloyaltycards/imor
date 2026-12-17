@@ -46,8 +46,8 @@ export default function Home() {
       {/* Hero */}
       <section className="mx-auto grid w-full max-w-6xl items-center gap-14 px-6 pb-24 pt-10 lg:grid-cols-[1.1fr_1fr]">
         <div>
-          <div className="inline-flex items-center gap-2 rounded-full bg-paper px-4 py-1.5 text-sm font-medium text-ink-soft shadow-sm">
-            <span className="h-2 w-2 rounded-full bg-violet" /> For cafés, barbers, nail bars, salons &amp; dry cleaners
+          <div className="inline-flex items-center gap-2 rounded-2xl bg-paper px-4 py-1.5 text-sm font-medium text-ink-soft shadow-sm">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-violet" /> <span>Cafés · Barbers · Nail bars · Massage · Dry cleaners · any shop with regulars</span>
           </div>
           <h1 className="mt-6 font-display text-5xl font-semibold leading-[1.04] sm:text-6xl">
             Loyalty cards in your customers&apos; phone wallet.
