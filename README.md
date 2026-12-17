@@ -31,7 +31,7 @@ Set `ADMIN_EMAILS=demo@imor.co.uk` to see `/admin`.
 | `/admin` | Asif | every shop and the deal offered to each |
 
 Code: `src/lib/loyalty.ts` (rules, tested), `src/lib/store.ts` (all database work),
-`src/lib/wallet/` (Google + Apple passes), `db/schema.sql` (tables).
+`src/lib/wallet/` (Google + Apple passes), `src/lib/schema.ts` (tables).
 
 ## Rules built in
 

@@ -1,56 +1,83 @@
 import "server-only";
-import fs from "node:fs";
-import path from "node:path";
+import { SCHEMA } from "./schema";
 
 /**
  * Tiny database layer.
- * - Production: DATABASE_URL points at Supabase Postgres (London).
- * - Local dev / demo: no DATABASE_URL, so we run real Postgres in-process
- *   with PGlite and store it in ./.data. Same SQL either way.
+ * - Cloudflare (production): Supabase Postgres (London) reached through Cloudflare
+ *   Hyperdrive, which keeps the real connections warm. Workers may not share a
+ *   connection between requests, so each query/transaction opens a light client
+ *   through Hyperdrive and closes it again.
+ * - Node with DATABASE_URL: one shared connection pool.
+ * - Local dev / demo (no DATABASE_URL): real Postgres in-process via PGlite, stored in ./.data.
  */
 
 export type Q = <T = Record<string, unknown>>(text: string, params?: unknown[]) => Promise<T[]>;
-
 type Driver = { q: Q; tx: <R>(fn: (q: Q) => Promise<R>) => Promise<R> };
 
-const g = globalThis as unknown as { __imorDb?: Promise<Driver> };
+const g = globalThis as unknown as { __imorDb?: Promise<Driver>; __imorMigrated?: boolean };
 
-async function makeDriver(): Promise<Driver> {
-  const schema = fs.readFileSync(path.join(process.cwd(), "db", "schema.sql"), "utf8");
+const isWorkers = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
 
+type Sql = import("postgres").Sql;
+const wrap = (s: Sql): Q => async (text, params = []) => (await s.unsafe(text, params as never[])) as never;
+
+async function workersConnectionString(): Promise<string> {
+  const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+  const { env } = await getCloudflareContext({ async: true });
+  const hd = (env as { HYPERDRIVE?: { connectionString: string } }).HYPERDRIVE;
+  return hd?.connectionString ?? process.env.DATABASE_URL!;
+}
+
+/** Per-request client for Cloudflare Workers. */
+async function withWorkersClient<R>(fn: (s: Sql) => Promise<R>): Promise<R> {
+  const { default: postgres } = await import("postgres");
+  const sql = postgres(await workersConnectionString(), { max: 1, prepare: false, fetch_types: false, onnotice: () => {} });
+  try {
+    if (!g.__imorMigrated && process.env.DB_AUTO_MIGRATE !== "false") {
+      await sql.unsafe(SCHEMA);
+      g.__imorMigrated = true;
+    }
+    return await fn(sql);
+  } finally {
+    // Don't hold the request open waiting for the socket to close.
+    void sql.end({ timeout: 1 });
+  }
+}
+
+async function makeNodeDriver(): Promise<Driver> {
   if (process.env.DATABASE_URL) {
     const { default: postgres } = await import("postgres");
     // prepare:false is required for Supabase's transaction pooler (port 6543).
-    const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 5, ssl: "require" });
-    const wrap = (s: typeof sql): Q => async (text, params = []) =>
-      (await s.unsafe(text, params as never[])) as never;
-    if (process.env.DB_AUTO_MIGRATE !== "false") await sql.unsafe(schema);
-    return {
-      q: wrap(sql),
-      tx: (fn) => sql.begin((t) => fn(wrap(t as unknown as typeof sql))) as never,
-    };
+    const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 5, onnotice: () => {}, ssl: /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL) ? false : "require" });
+    if (process.env.DB_AUTO_MIGRATE !== "false") await sql.unsafe(SCHEMA);
+    return { q: wrap(sql), tx: (fn) => sql.begin((t) => fn(wrap(t as unknown as Sql))) as never };
   }
 
-  const { PGlite } = await import("@electric-sql/pglite");
+  // Local only. The specifier is hidden from the bundler so PGlite never ships to Cloudflare.
+  const pgliteMod = "@electric-sql/pglite";
+  const { PGlite } = (await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pgliteMod)) as typeof import("@electric-sql/pglite");
+  const fs = await import("node:fs");
+  const path = await import("node:path");
   const dir = path.join(process.cwd(), ".data", "pglite");
   fs.mkdirSync(dir, { recursive: true });
-  const db = await PGlite.create(dir, {});
-  await db.exec(schema);
-  const wrap = (d: { query: typeof db.query }): Q => async (text, params = []) =>
+  const db = await PGlite.create(dir);
+  await db.exec(SCHEMA);
+  const wrapLite = (d: { query: typeof db.query }): Q => async (text, params = []) =>
     (await d.query(text, params as unknown[])).rows as never;
-  return {
-    q: wrap(db),
-    tx: (fn) => db.transaction((t) => fn(wrap(t))),
-  };
+  return { q: wrapLite(db), tx: (fn) => db.transaction((t) => fn(wrapLite(t))) };
 }
 
-function driver() {
-  if (!g.__imorDb) g.__imorDb = makeDriver();
-  return g.__imorDb;
-}
+export const q: Q = async (text, params) => {
+  if (isWorkers) return withWorkersClient((s) => wrap(s)(text, params));
+  g.__imorDb ??= makeNodeDriver();
+  return (await g.__imorDb).q(text, params);
+};
 
-export const q: Q = async (text, params) => (await driver()).q(text, params);
-export const tx = async <R>(fn: (q: Q) => Promise<R>) => (await driver()).tx(fn);
+export const tx = async <R>(fn: (q: Q) => Promise<R>): Promise<R> => {
+  if (isWorkers) return withWorkersClient((s) => s.begin((t) => fn(wrap(t as unknown as Sql))) as Promise<R>);
+  g.__imorDb ??= makeNodeDriver();
+  return (await g.__imorDb).tx(fn);
+};
 
 export async function one<T = Record<string, unknown>>(text: string, params?: unknown[]) {
   const rows = await q<T>(text, params);

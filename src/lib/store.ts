@@ -1,4 +1,5 @@
 import "server-only";
+import { background } from "./background";
 import { one, q, tx, type Q } from "./db";
 import { newCardCode, newTotpSecret, verifyTotp } from "./crypto";
 import { addVisit, applyRuleChange, canStampNow, type Progress, type Rules } from "./loyalty";
@@ -211,7 +212,7 @@ export async function stamp(b: Business, raw: string, staffId: string | null): P
     );
     return { ok: true as const, card: u, eventId: e.id, rewardJustEarned: after.rewards_available > before.rewards_available };
   });
-  if (res.ok) void onCardChanged(b, res.card);
+  if (res.ok) background(() => onCardChanged(b, res.card));
   return res;
 }
 
@@ -230,7 +231,7 @@ export async function redeem(b: Business, cardId: string, staffId: string | null
     );
     return { card: u, eventId: e.id };
   });
-  if (res) void onCardChanged(b, res.card);
+  if (res) background(() => onCardChanged(b, res.card));
   return res;
 }
 
@@ -255,7 +256,7 @@ export async function undo(b: Business, eventId: string) {
     await t(`insert into events (business_id, card_id, kind, note) values ($1,$2,'undo',$3)`, [b.id, e.card_id, e.id]);
     return u;
   });
-  if (res) void onCardChanged(b, res);
+  if (res) background(() => onCardChanged(b, res));
   return res;
 }
 
@@ -288,7 +289,7 @@ export async function changeRules(b: Business, next: Rules) {
     }
   });
   const fresh = (await getBusiness(b.id))!;
-  for (const c of changed) void onCardChanged(fresh, c);
+  for (const c of changed) background(() => onCardChanged(fresh, c));
   return changed.length;
 }
 

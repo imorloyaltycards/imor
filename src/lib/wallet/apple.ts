@@ -1,7 +1,4 @@
 import "server-only";
-import fs from "node:fs";
-import path from "node:path";
-import http2 from "node:http2";
 import crypto from "node:crypto";
 import { PKPass } from "passkit-generator";
 import type { Business, Card } from "../store";
@@ -57,12 +54,19 @@ async function logoBuffer(b: Business): Promise<Buffer> {
       /* fall back to the iMor mark */
     }
   }
-  return fs.readFileSync(path.join(process.cwd(), "public", "brand", "imor-mark.png"));
+  return markPng();
+}
+
+/** The iMor mark, served from /public (works on Cloudflare, where there is no file system). */
+async function markPng(): Promise<Buffer> {
+  const r = await fetch(`${appUrl()}/brand/imor-mark.png`);
+  if (!r.ok) throw new Error(`Could not load iMor icon: ${r.status}`);
+  return Buffer.from(await r.arrayBuffer());
 }
 
 export async function buildPkpass(b: Business, c: Card & { apple_auth_token: string }) {
   const r = rulesOf(b);
-  const icon = fs.readFileSync(path.join(process.cwd(), "public", "brand", "imor-mark.png"));
+  const icon = await markPng();
   const logo = await logoBuffer(b);
 
   const pass = new PKPass(
@@ -115,9 +119,14 @@ export async function buildPkpass(b: Business, c: Card & { apple_auth_token: str
   return pass.getAsBuffer();
 }
 
-/** Tell every iPhone holding this card to fetch the new version. */
+/**
+ * Tell every iPhone holding this card to fetch the new version.
+ * APNs needs HTTP/2 with the pass certificate. TODO(apple): confirm node:http2 client
+ * support on Cloudflare Workers once Apple approves; if missing, relay through a small Node service.
+ */
 export async function pushUpdate(pushTokens: string[]) {
   if (!pushTokens.length) return;
+  const http2 = await import("node:http2");
   const client = http2.connect("https://api.push.apple.com", {
     cert: b64("APPLE_PASS_CERT_B64"),
     key: b64("APPLE_PASS_KEY_B64"),

@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "imor",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "imor" }],
+  // Run close to the database (Supabase, London) rather than at every edge location.
+  "placement": { "mode": "smart" },
+  "observability": { "enabled": true },
+  "vars": {
+    "APP_URL": "https://imor.co.uk",
+    "GOOGLE_WALLET_ISSUER_ID": "3388000000023254995"
+  }
+  // Secrets (set with `wrangler secret put`, never committed):
+  //   SESSION_SECRET, ADMIN_EMAILS, GOOGLE_WALLET_SERVICE_ACCOUNT_B64, RESEND_API_KEY, APPLE_* ...
+  // Database: a Hyperdrive binding named HYPERDRIVE pointing at Supabase is added once Supabase exists.
+}

@@ -1,3 +1,9 @@
+/**
+ * iMor database schema (PostgreSQL). Applied automatically on first connection
+ * (idempotent: every statement is "if not exists").
+ * Kept as a TS string so it bundles into the Cloudflare Worker (no file system there).
+ */
+export const SCHEMA = String.raw`
 -- iMor database schema (PostgreSQL). Runs on Supabase (London region) in
 -- production and on PGlite (in-process Postgres) for local development.
 -- Every row that belongs to a shop carries business_id, and every query in
@@ -125,3 +131,4 @@ create table if not exists business_logos (
   data_b64    text not null,
   updated_at  timestamptz not null default now()
 );
+`;

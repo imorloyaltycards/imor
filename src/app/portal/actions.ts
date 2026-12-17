@@ -1,5 +1,6 @@
 "use server";
 
+import { background } from "@/lib/background";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { one, q } from "@/lib/db";
@@ -125,7 +126,7 @@ export async function saveCard(_p: FormState, fd: FormData): Promise<FormState> 
   };
   const fresh = (await getBusiness(b.id))!;
   const moved = await changeRules(fresh, next);
-  void onBusinessChanged((await getBusiness(b.id))!);
+  background(async () => onBusinessChanged((await getBusiness(b.id))!));
 
   revalidatePath("/portal", "layout");
   return { ok: moved > 0 ? `Saved. ${moved} customer cards updated, nobody lost any stamps.` : "Saved." };
