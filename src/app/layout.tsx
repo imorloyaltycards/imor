@@ -8,7 +8,7 @@ const fraunces = Fraunces({ variable: "--font-fraunces", subsets: ["latin"], axe
 
 export const metadata: Metadata = {
   title: { default: "iMor: loyalty cards in your customers' phone wallet", template: "%s · iMor" },
-  description: "Digital stamp cards for cafes, barbers and salons. No app needed. Customers scan, tap, done.",
+  description: "Digital stamp cards for cafes, barbers, salons and dry cleaners. No app needed. Customers scan, tap, done.",
 };
 
 export const viewport: Viewport = {

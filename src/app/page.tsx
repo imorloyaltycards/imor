@@ -47,7 +47,7 @@ export default function Home() {
       <section className="mx-auto grid w-full max-w-6xl items-center gap-14 px-6 pb-24 pt-10 lg:grid-cols-[1.1fr_1fr]">
         <div>
           <div className="inline-flex items-center gap-2 rounded-full bg-paper px-4 py-1.5 text-sm font-medium text-ink-soft shadow-sm">
-            <span className="h-2 w-2 rounded-full bg-violet" /> For cafés, barbers, nail &amp; beauty salons
+            <span className="h-2 w-2 rounded-full bg-violet" /> For cafés, barbers, salons &amp; dry cleaners
           </div>
           <h1 className="mt-6 font-display text-5xl font-semibold leading-[1.04] sm:text-6xl">
             Loyalty cards in your customers&apos; phone wallet.
