@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   output: "standalone",
   // PGlite (local dev database) ships WASM; keep it out of the server bundle.
   serverExternalPackages: ["@electric-sql/pglite"],
+  // Ship PGlite in the container too, for the design-preview server (PREVIEW_DEMO=1).
+  outputFileTracingIncludes: {
+    "/**": ["./node_modules/@electric-sql/pglite/**/*"],
+  },
   // imor.co.uk is served through a Cloudflare Worker that forwards to Cloud Run
   // (see cloudflare/proxy-worker.js), so trust it for form submissions.
   experimental: {

@@ -60,9 +60,14 @@ async function makeNodeDriver(): Promise<Driver> {
   const { PGlite } = (await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pgliteMod)) as typeof import("@electric-sql/pglite");
   const fs = await import("node:fs");
   const path = await import("node:path");
-  const dir = path.join(process.cwd(), ".data", "pglite");
-  fs.mkdirSync(dir, { recursive: true });
-  const db = await PGlite.create(dir);
+  // Design preview (PREVIEW_DEMO=1): throwaway in-memory database, reset on every restart.
+  let db: InstanceType<typeof PGlite>;
+  if (process.env.PREVIEW_DEMO === "1") db = await PGlite.create();
+  else {
+    const dir = path.join(process.cwd(), ".data", "pglite");
+    fs.mkdirSync(dir, { recursive: true });
+    db = await PGlite.create(dir);
+  }
   await db.exec(SCHEMA);
   const wrapLite = (d: { query: typeof db.query }): Q => async (text, params = []) =>
     (await d.query(text, params as unknown[])).rows as never;

@@ -20,7 +20,14 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en-GB" className={`${inter.variable} ${fraunces.variable} ${montserrat.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col font-sans">{children}</body>
+      <body className="min-h-full flex flex-col font-sans">
+        {process.env.PREVIEW_DEMO === "1" && (
+          <div className="bg-amber-300 px-4 py-1.5 text-center text-sm font-semibold text-black">
+            Design preview · test data only, resets itself · not the live site
+          </div>
+        )}
+        {children}
+      </body>
     </html>
   );
 }
