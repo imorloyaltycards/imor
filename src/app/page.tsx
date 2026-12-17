@@ -46,7 +46,7 @@ export default function Home() {
       <section className="mx-auto grid w-full max-w-6xl items-center gap-14 px-6 pb-24 pt-10 lg:grid-cols-[1.1fr_1fr]">
         <div>
           <div className="inline-flex items-center gap-2 rounded-full bg-paper px-4 py-1.5 text-sm font-medium text-ink-soft shadow-sm">
-            <span className="h-2 w-2 rounded-full bg-good" /> For cafés, barbers, nail &amp; beauty salons
+            <span className="h-2 w-2 rounded-full bg-violet" /> For cafés, barbers, nail &amp; beauty salons
           </div>
           <h1 className="mt-6 font-display text-5xl font-semibold leading-[1.04] sm:text-6xl">
             Loyalty cards in your customers&apos; phone wallet.
@@ -90,7 +90,7 @@ export default function Home() {
               ["3", "Stamp", "Staff scan their phone. The stamp appears instantly, and the reward unlocks by itself."],
             ].map(([n, t, d]) => (
               <div key={t} className="rounded-3xl border border-line bg-cream/50 p-8">
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-ink font-display text-xl text-gold">{n}</div>
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-violet font-display text-xl text-white">{n}</div>
                 <div className="mt-5 font-display text-2xl font-semibold">{t}</div>
                 <p className="mt-2 text-lg text-ink-soft">{d}</p>
               </div>
@@ -114,7 +114,7 @@ export default function Home() {
               <br />
               Can&apos;t be shared.
               <br />
-              <span className="text-gold">Can&apos;t be faked.</span>
+              <span className="text-[#b6a5ff]">Can&apos;t be faked.</span>
             </h2>
             <p className="mt-6 text-lg text-cream/75">
               Paper cards get lost, swapped and double-stamped. An iMor card lives in the phone, stamps are kept safely
@@ -130,7 +130,7 @@ export default function Home() {
               "UK hosted. Your customers stay your customers",
             ].map((x) => (
               <li key={x} className="flex items-start gap-3 rounded-2xl bg-cream/5 px-5 py-4">
-                <span className="text-gold">✓</span>
+                <span className="text-[#b6a5ff]">✓</span>
                 {x}
               </li>
             ))}
@@ -145,7 +145,7 @@ export default function Home() {
           <p className="mt-3 text-lg text-ink-soft">Try everything free. Decide later.</p>
         </div>
         <div className="mx-auto mt-10 max-w-md rounded-[32px] border border-line bg-paper p-8 shadow-[0_30px_60px_-30px_rgba(43,29,20,0.35)]">
-          <div className="inline-block rounded-full bg-gold/25 px-3 py-1 text-sm font-semibold">{PRICING.trialDays} days free</div>
+          <div className="inline-block rounded-full bg-violet/10 px-3 py-1 text-sm font-semibold text-violet">{PRICING.trialDays} days free</div>
           <div className="mt-5 flex items-end gap-1">
             <span className="font-display text-6xl font-semibold">
               {PRICING.currency}
@@ -156,7 +156,7 @@ export default function Home() {
           <ul className="mt-6 space-y-3">
             {PRICING.includes.map((x) => (
               <li key={x} className="flex gap-3">
-                <span className="text-good">✓</span>
+                <span className="text-violet">✓</span>
                 {x}
               </li>
             ))}
@@ -170,7 +170,7 @@ export default function Home() {
 
       {/* Final CTA */}
       <section className="px-6 pb-24">
-        <div className="mx-auto max-w-4xl rounded-[36px] bg-gold/30 px-8 py-14 text-center">
+        <div className="mx-auto max-w-4xl rounded-[36px] bg-violet/10 px-8 py-14 text-center">
           <h2 className="font-display text-4xl font-semibold">Your regulars deserve better than paper.</h2>
           <Link href="/portal/login?new=1" className="btn-primary mt-8 py-5 text-xl">
             Get started in a minute

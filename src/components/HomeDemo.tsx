@@ -69,7 +69,7 @@ export function HomeDemo() {
         <p className="mt-6 text-lg text-ink-soft">
           This is what your customer sees. Tap the button like your staff would. The stamp lands on their phone instantly.
         </p>
-        <button onClick={stamp} className="btn-gold mt-6 w-full py-5 text-xl sm:w-auto">
+        <button onClick={stamp} className="btn-violet mt-6 w-full py-5 text-xl sm:w-auto">
           📷 Scan &amp; stamp
         </button>
       </div>

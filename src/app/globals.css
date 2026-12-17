@@ -12,6 +12,7 @@
   --ink: #2b1d14;
   --ink-soft: #6b5a4e;
   --gold: #e8b04b;
+  --violet: #5b3cc4; /* iMor brand (logo tick badge) */
   --line: #ece4d9;
   --good: #2f7d4f;
   --bad: #b3412e;
@@ -23,11 +24,13 @@
   --color-ink: var(--ink);
   --color-ink-soft: var(--ink-soft);
   --color-gold: var(--gold);
+  --color-violet: var(--violet);
   --color-line: var(--line);
   --color-good: var(--good);
   --color-bad: var(--bad);
   --font-sans: var(--font-inter);
   --font-display: var(--font-fraunces);
+  --font-brand: var(--font-montserrat);
 }
 
 html {
@@ -44,6 +47,9 @@ body {
 }
 @utility btn-primary {
   @apply btn bg-ink text-cream shadow-[0_8px_24px_-8px_rgba(43,29,20,0.5)] hover:bg-[#3a281c];
+}
+@utility btn-violet {
+  @apply btn bg-violet text-white shadow-[0_8px_24px_-8px_rgba(91,60,196,0.6)] hover:brightness-110;
 }
 @utility btn-gold {
   @apply btn bg-gold text-ink shadow-[0_8px_24px_-8px_rgba(232,176,75,0.7)] hover:brightness-105;
