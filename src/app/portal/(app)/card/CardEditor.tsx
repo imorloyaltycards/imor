@@ -166,7 +166,7 @@ export function CardEditor({ initial, welcome }: { initial: Init; welcome: boole
             {pending ? "Saving…" : welcome ? "Publish my card" : "Save"}
           </button>
           {welcome && state.ok && (
-            <Link href="/portal/poster" className="btn-gold w-full max-w-[380px]">
+            <Link href="/portal/poster" className="btn-ghost w-full max-w-[380px]">
               Next: print my QR poster →
             </Link>
           )}

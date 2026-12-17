@@ -20,7 +20,7 @@ export function NavLinks() {
           <Link
             key={l.href}
             href={l.href}
-            className={`flex items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 font-medium transition ${active ? "bg-ink text-cream" : "text-ink-soft hover:bg-cream"}`}
+            className={`flex items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 font-medium transition ${active ? "bg-violet text-white" : "text-ink-soft hover:bg-soft hover:text-violet"}`}
           >
             <span aria-hidden>{l.icon}</span>
             {l.label}

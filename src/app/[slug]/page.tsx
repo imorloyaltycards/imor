@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import type { Metadata } from "next";
 import { createCard, getBusinessBySlug, getCard, joinStatus } from "@/lib/store";
+import { PoweredBy } from "@/components/PoweredBy";
 import { LoyaltyCard } from "@/components/LoyaltyCard";
 import { track } from "@/lib/metrics";
 
@@ -84,6 +85,7 @@ export default async function JoinPage({ params }: PageProps<"/[slug]">) {
       <a href={`/recover/${b.slug}`} className="mt-auto pt-10 text-center text-sm text-ink-soft underline-offset-4 hover:underline">
         Already have a card on another phone?
       </a>
+      <PoweredBy className="mt-6" />
     </main>
   );
 }

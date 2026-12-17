@@ -23,7 +23,7 @@ export function PinPad({ action }: { action: (prev: { error?: string }, fd: Form
       <input type="hidden" name="pin" value={pin} />
       <div className="mb-6 flex justify-center gap-4">
         {[0, 1, 2, 3].map((i) => (
-          <div key={i} className={`h-5 w-5 rounded-full border-2 border-ink ${i < pin.length ? "bg-ink" : ""}`} />
+          <div key={i} className={`h-5 w-5 rounded-full border-2 border-violet ${i < pin.length ? "bg-violet" : ""}`} />
         ))}
       </div>
       <div className="h-6 text-center text-bad">{state.error && !pending ? state.error : ""}</div>

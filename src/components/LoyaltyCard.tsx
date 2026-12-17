@@ -37,90 +37,79 @@ export function LoyaltyCard({
 }) {
   const fg = textOn(look.brand_color);
   const total = look.stamps_required;
-  const cols = total <= 5 ? total : total <= 12 ? Math.ceil(total / 2) : Math.ceil(total / 3);
+  const stampCols = total <= 5 ? total : 5;
+  const rewardLine = look.mode === "stamps" ? look.reward_text : look.reward_text;
 
   return (
     <div
-      className={`relative w-full overflow-hidden rounded-[28px] shadow-[0_30px_60px_-20px_rgba(43,29,20,0.55)] ${size === "sm" ? "max-w-[300px] p-5" : "max-w-[380px] p-6"}`}
-      style={{ background: look.brand_color, color: fg }}
+      className={`relative w-full overflow-hidden rounded-[20px] shadow-[0_18px_40px_-14px_rgba(33,21,47,0.45)] ${size === "sm" ? "max-w-[300px] p-5" : "max-w-[380px] p-6"}`}
+      style={{ background: `linear-gradient(130deg, ${look.brand_color}, color-mix(in srgb, ${look.brand_color} 75%, #b58a63))`, color: fg }}
     >
       {/* soft sheen so flat colours still feel premium */}
       <div
         className="pointer-events-none absolute inset-0 opacity-60"
-        style={{ background: "radial-gradient(120% 80% at 0% 0%, rgba(255,255,255,0.18), transparent 55%)" }}
+        style={{ background: "radial-gradient(120% 80% at 0% 0%, rgba(255,255,255,0.16), transparent 55%)" }}
       />
       <div className="relative flex items-center gap-3">
         {look.logo_url ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={look.logo_url} alt="" className="h-11 w-11 rounded-xl bg-white/90 object-contain p-1" />
+          <img src={look.logo_url} alt="" className="h-10 w-10 rounded-xl bg-white/90 object-contain p-1" />
         ) : (
           <div
-            className="flex h-11 w-11 items-center justify-center rounded-xl font-display text-xl font-semibold"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-lg font-extrabold"
             style={{ background: look.accent_color, color: textOn(look.accent_color) }}
           >
             {look.name.slice(0, 1).toUpperCase()}
           </div>
         )}
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-display text-xl font-semibold leading-tight">{look.name}</div>
-          <div className="text-xs uppercase tracking-[0.18em] opacity-70">Loyalty card</div>
-        </div>
-        {rewards > 0 && (
-          <div
-            className="rounded-full px-3 py-1 text-xs font-bold"
-            style={{ background: look.accent_color, color: textOn(look.accent_color) }}
-          >
-            {rewards} ready
+        <div className="min-w-0 flex-1 truncate font-bold leading-tight">{look.name}</div>
+        {rewards > 0 ? (
+          <div className="rounded-full px-3 py-1 text-xs font-bold" style={{ background: look.accent_color, color: textOn(look.accent_color) }}>
+            🎁 {rewards} ready
           </div>
+        ) : (
+          <div className="text-[10px] font-semibold tracking-[0.08em] opacity-80">LOYALTY CARD</div>
         )}
       </div>
 
-      <div className="relative mt-6">
+      <div className={`relative font-bold leading-tight tracking-[-0.02em] ${size === "sm" ? "mb-3 mt-4 text-lg" : "mb-4 mt-5 text-[22px]"}`}>{rewardLine}</div>
+
+      <div className="relative">
         {look.mode === "stamps" ? (
-          <div className="grid gap-2.5" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+          <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${stampCols}, minmax(0, 1fr))` }}>
             {Array.from({ length: total }).map((_, i) => {
               const filled = i < stamps;
-              const last = i === total - 1;
               return (
                 <div
                   key={i}
-                  className="flex aspect-square items-center justify-center rounded-full border-2 text-sm font-bold transition"
-                  style={{
-                    borderColor: filled ? look.accent_color : `${fg}40`,
-                    background: filled ? look.accent_color : "transparent",
-                    color: filled ? textOn(look.accent_color) : `${fg}80`,
-                  }}
+                  className={`flex aspect-square items-center justify-center rounded-full leading-none transition ${size === "sm" ? "text-base" : "text-xl"} ${filled ? "font-black" : "border border-dashed"}`}
+                  style={
+                    filled
+                      ? { background: look.accent_color, color: textOn(look.accent_color) }
+                      : { borderColor: `${fg}70`, color: `${fg}90` }
+                  }
                 >
-                  {filled ? "✓" : last ? "★" : ""}
+                  {filled ? "✓" : "·"}
                 </div>
               );
             })}
           </div>
         ) : (
           <div>
-            <div className="font-display text-5xl font-semibold">{points}</div>
+            <div className="text-5xl font-extrabold tracking-[-0.04em]">{points}</div>
             <div className="mt-3 h-3 overflow-hidden rounded-full" style={{ background: `${fg}25` }}>
               <div
                 className="h-full rounded-full"
                 style={{ width: `${Math.min(100, (points / look.points_required) * 100)}%`, background: look.accent_color }}
               />
             </div>
-            <div className="mt-1 text-sm opacity-70">of {look.points_required} points</div>
           </div>
         )}
       </div>
 
-      <div className="relative mt-6 flex items-end justify-between gap-4">
-        <div>
-          <div className="text-[11px] uppercase tracking-[0.18em] opacity-60">Reward</div>
-          <div className="font-medium">{look.reward_text}</div>
-        </div>
-        {firstName && (
-          <div className="text-right">
-            <div className="text-[11px] uppercase tracking-[0.18em] opacity-60">Name</div>
-            <div className="font-medium">{firstName}</div>
-          </div>
-        )}
+      <div className={`relative flex justify-between gap-3 ${size === "sm" ? "mt-3 text-xs" : "mt-4 text-sm"}`}>
+        <span>{look.mode === "stamps" ? `${Math.min(stamps, total)} of ${total} stamps` : `${points} of ${look.points_required} points`}</span>
+        {firstName && <span className="truncate">Member · {firstName}</span>}
       </div>
     </div>
   );

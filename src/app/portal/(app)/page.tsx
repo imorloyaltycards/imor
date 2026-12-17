@@ -39,7 +39,7 @@ export default async function Dashboard() {
           <Link href="/staff" className="btn-primary py-6 text-xl">
             📷 Stamp a card
           </Link>
-          <Link href="/portal/poster" className="btn-gold py-6 text-xl">
+          <Link href="/portal/poster" className="btn-ghost py-6 text-xl">
             🖨️ Print my QR poster
           </Link>
         </div>

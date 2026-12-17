@@ -7,6 +7,7 @@ import { visitsToGo } from "@/lib/loyalty";
 import { appleConfigured, googleConfigured } from "@/lib/wallet";
 import { LoyaltyCard } from "@/components/LoyaltyCard";
 import { LiveQr } from "@/components/LiveQr";
+import { PoweredBy } from "@/components/PoweredBy";
 import { CodeForm } from "@/components/CodeForm";
 import { protectAction } from "./actions";
 import { track } from "@/lib/metrics";
@@ -96,8 +97,8 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
         </section>
       )}
 
-      <footer className="mt-auto pt-12 text-center text-xs text-ink-soft">
-        {b.name} · powered by <span className="font-semibold">iMor</span>
+      <footer className="mt-auto pt-12">
+        <PoweredBy />
       </footer>
     </main>
   );

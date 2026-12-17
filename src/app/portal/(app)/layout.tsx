@@ -35,7 +35,7 @@ export default async function PortalLayout({ children }: LayoutProps<"/portal">)
       </header>
 
       {status === "trial" && (
-        <div className="bg-gold/20 px-5 py-2 text-center text-sm">
+        <div className="bg-soft px-5 py-2 text-center text-sm text-violet">
           Free trial: <span className="font-semibold">{daysLeft} days left</span>
         </div>
       )}

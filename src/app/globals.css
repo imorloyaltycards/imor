@@ -1,19 +1,20 @@
 @import "tailwindcss";
 
 /*
- * iMor look: warm, calm, premium. Cream paper, espresso ink, a touch of gold.
+ * iMor look (ChatGPT redesign, Dec 2026): clean white, deep plum ink, iMor purple.
  * Rule from Asif: ridiculously simple to use, but it should feel like a luxury item.
  * So: big touch targets, very few words, generous space.
  */
 
 :root {
-  --cream: #fbf7f1;
+  --cream: #f7f5fa; /* soft page background */
   --paper: #ffffff;
-  --ink: #2b1d14;
-  --ink-soft: #6b5a4e;
-  --gold: #e8b04b;
-  --violet: #5a45a8; /* iMor brand (logo tick badge) */
-  --line: #ece4d9;
+  --ink: #21152f;
+  --ink-soft: #625d6b;
+  --gold: #f4cd91; /* stamp / reward */
+  --violet: #6826d4; /* iMor brand purple */
+  --soft: #f5f0fc;
+  --line: #e6e0eb;
   --good: #2f7d4f;
   --bad: #b3412e;
 }
@@ -26,10 +27,11 @@
   --color-gold: var(--gold);
   --color-violet: var(--violet);
   --color-line: var(--line);
+  --color-soft: var(--soft);
   --color-good: var(--good);
   --color-bad: var(--bad);
   --font-sans: var(--font-inter);
-  --font-display: var(--font-fraunces);
+  --font-display: var(--font-inter);
   --font-brand: var(--font-montserrat);
 }
 
@@ -42,27 +44,32 @@ body {
   color: var(--ink);
 }
 
+/* Headings: heavy, tight, like the homepage */
+.font-display {
+  letter-spacing: -0.035em;
+}
+
 @utility btn {
-  @apply inline-flex items-center justify-center gap-2 rounded-2xl px-6 py-4 text-lg font-semibold transition active:scale-[0.98] disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-6 py-4 text-lg font-bold transition active:scale-[0.98] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet;
 }
 @utility btn-primary {
-  @apply btn bg-ink text-cream shadow-[0_8px_24px_-8px_rgba(43,29,20,0.5)] hover:bg-[#3a281c];
+  @apply btn bg-violet text-white shadow-[0_6px_14px_#6826d425] hover:bg-[#5420ad];
 }
 @utility btn-violet {
-  @apply btn bg-violet text-white shadow-[0_8px_24px_-8px_rgba(91,60,196,0.6)] hover:brightness-110;
+  @apply btn bg-violet text-white shadow-[0_6px_14px_#6826d425] hover:bg-[#5420ad];
 }
 @utility btn-gold {
-  @apply btn bg-gold text-ink shadow-[0_8px_24px_-8px_rgba(232,176,75,0.7)] hover:brightness-105;
+  @apply btn bg-gold text-[#573727] shadow-[0_6px_14px_#c9954a40] hover:brightness-105;
 }
 @utility btn-ghost {
-  @apply btn border border-line bg-paper text-ink hover:bg-cream;
+  @apply btn border border-line bg-paper text-ink hover:border-violet hover:text-violet;
 }
 @utility field {
-  @apply w-full rounded-2xl border border-line bg-paper px-5 py-4 text-lg outline-none transition placeholder:text-ink-soft/50 focus:border-ink;
+  @apply w-full rounded-2xl border border-line bg-paper px-5 py-4 text-lg outline-none transition placeholder:text-ink-soft/50 focus:border-violet focus:ring-4 focus:ring-violet/10;
 }
 @utility label {
   @apply mb-2 block text-sm font-medium text-ink-soft;
 }
 @utility panel {
-  @apply rounded-3xl border border-line bg-paper p-6 shadow-[0_1px_0_rgba(0,0,0,0.02)];
+  @apply rounded-3xl border border-line bg-paper p-6 shadow-[0_12px_50px_#4d278312];
 }
