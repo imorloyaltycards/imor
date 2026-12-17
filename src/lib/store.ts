@@ -74,6 +74,8 @@ export const getBusiness = (id: string) => one<Business>("select * from business
 
 export function slugify(name: string) {
   return name
+    .normalize("NFKD") // "Café" -> "Cafe" + accent mark, which is then dropped
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/&/g, "and")
     .replace(/[^a-z0-9]+/g, "-")

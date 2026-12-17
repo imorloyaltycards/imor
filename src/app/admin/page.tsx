@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { q } from "@/lib/db";
+import { one, q } from "@/lib/db";
+import { RESERVED_SLUGS } from "@/lib/presets";
 import { getOwner, isAdminEmail } from "@/lib/session";
-import { effectiveStatus, type Business } from "@/lib/store";
+import { effectiveStatus, slugify, type Business } from "@/lib/store";
 
 export const metadata = { title: "Super-admin", robots: { index: false } };
 
@@ -30,6 +31,11 @@ async function saveDeal(businessId: string, fd: FormData) {
   const pricePounds = String(fd.get("price") ?? "").trim();
   const pricePence = pricePounds ? Math.round(parseFloat(pricePounds) * 100) : null;
   const status = String(fd.get("status") ?? "");
+  const newSlug = slugify(String(fd.get("slug") ?? ""));
+  if (newSlug && !RESERVED_SLUGS.has(newSlug)) {
+    const taken = await one<{ id: string }>("select id from businesses where slug = $1", [newSlug]);
+    if (!taken) await q("update businesses set slug = $2 where id = $1", [businessId, newSlug]);
+  }
   const notes = String(fd.get("notes") ?? "").slice(0, 500);
 
   await q(
@@ -89,6 +95,10 @@ export default async function AdminPage() {
                 <span className="text-sm text-ink-soft">{s.owner_email}</span>
               </summary>
               <form action={saveDeal.bind(null, s.id)} className="mt-5 grid gap-3 sm:grid-cols-5">
+                <label className="sm:col-span-5">
+                  <span className="label">Web address (imor.co.uk/…). Changing it breaks QR posters already printed.</span>
+                  <input name="slug" defaultValue={s.slug} className="field py-3 font-mono" />
+                </label>
                 <label>
                   <span className="label">Free days (from sign-up)</span>
                   <input name="free_days" type="number" min={0} placeholder="e.g. 90" className="field py-3" />
