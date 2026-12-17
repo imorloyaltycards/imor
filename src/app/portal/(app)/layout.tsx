@@ -3,6 +3,7 @@ import { requireBusiness } from "@/lib/owner";
 import { effectiveStatus, trialDaysLeft } from "@/lib/store";
 import { getOwner, isAdminEmail } from "@/lib/session";
 import { logout } from "../actions";
+import { Wordmark } from "@/components/Wordmark";
 import { NavLinks } from "./NavLinks";
 
 export default async function PortalLayout({ children }: LayoutProps<"/portal">) {
@@ -15,10 +16,10 @@ export default async function PortalLayout({ children }: LayoutProps<"/portal">)
     <div className="flex flex-1 flex-col">
       <header className="border-b border-line bg-paper/80 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
-          <Link href="/portal" className="flex items-center gap-3">
-            <span className="font-display text-2xl font-semibold">iMor</span>
-            <span className="hidden text-ink-soft sm:inline">· {b.name}</span>
-          </Link>
+          <div className="flex items-center gap-4">
+            <Wordmark href="/portal" tagline={false} />
+            <span className="hidden text-ink-soft sm:inline">{b.name}</span>
+          </div>
           <div className="flex items-center gap-2">
             {o && isAdminEmail(o.email) && (
               <Link href="/admin" className="rounded-xl px-3 py-2 text-sm text-ink-soft hover:bg-cream">

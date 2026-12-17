@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Wordmark } from "@/components/Wordmark";
 import { ActionForm } from "@/components/ActionForm";
 import { login, signup } from "../actions";
 
@@ -8,9 +9,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/portal/log
   const isSignup = (await searchParams).new === "1";
   return (
     <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center px-6 py-12">
-      <Link href="/" className="mb-10 font-display text-3xl font-semibold">
-        iMor
-      </Link>
+      <Wordmark className="mb-10" />
       <h1 className="font-display text-3xl font-semibold">{isSignup ? "Start free" : "Welcome back"}</h1>
       <p className="mb-6 mt-1 text-ink-soft">{isSignup ? "30 days free. No card needed." : "Log in to your shop."}</p>
 
