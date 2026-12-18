@@ -175,8 +175,16 @@ async function api(method: string, path: string, body?: unknown) {
 }
 
 /** Push the card's new stamp count to the customer's phone. 404 = not saved to Wallet yet, which is fine. */
+/**
+ * Push the latest card to Google Wallet. notifyPreference NOTIFY asks Google to show a phone notification
+ * when the stamp/points balance changed (Google only notifies for balance fields, max 3 a day per pass,
+ * and the setting has to be sent with every update).
+ */
 export async function updateObject(b: Business, c: Card) {
-  const res = await api("PUT", `/loyaltyObject/${encodeURIComponent(objectId(c))}`, loyaltyObject(b, c, await availableRewards(c.id)));
+  const res = await api("PUT", `/loyaltyObject/${encodeURIComponent(objectId(c))}`, {
+    ...loyaltyObject(b, c, await availableRewards(c.id)),
+    notifyPreference: "NOTIFY",
+  });
   if (!res.ok && res.status !== 404) throw new Error(`Google update ${res.status}: ${await res.text()}`);
 }
 
