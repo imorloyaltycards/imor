@@ -6,6 +6,8 @@ import { LoyaltyCard, type CardLook } from "@/components/LoyaltyCard";
 import { THEMES } from "@/lib/presets";
 import { frequencyOf, type StampFrequency } from "@/lib/loyalty";
 import { saveCard } from "../../actions";
+import { FONTS, NAME_SIZES, SPACINGS, STAMP_ICONS, fontById, nameStyleOf, textOn, type NameStyle, type StampIconId } from "@/lib/design";
+import { StampIcon } from "@/components/StampIcon";
 
 type Init = CardLook & { points_per_visit: number; max_stamps_per_day: number; stamp_gap_minutes: number; welcome_stamps: number };
 
@@ -24,6 +26,9 @@ export function CardEditor({ initial, welcome }: { initial: Init; welcome: boole
   const [more, setMore] = useState(false);
   const [state, action, pending] = useActionState(saveCard, {});
   const set = <K extends keyof Init>(k: K, val: Init[K]) => setV((s) => ({ ...s, [k]: val }));
+  const [ns, setNs] = useState<NameStyle>(nameStyleOf(initial.name_style));
+  const [icon, setIcon] = useState<StampIconId>((initial.stamp_icon as StampIconId) ?? "imor");
+  const setStyle = <K extends keyof NameStyle>(k: K, val: NameStyle[K]) => setNs((s) => ({ ...s, [k]: val }));
 
   return (
     <form action={action} className="mt-8 grid gap-10 lg:grid-cols-[1fr_380px]">
@@ -92,10 +97,113 @@ export function CardEditor({ initial, welcome }: { initial: Init; welcome: boole
           <input type="hidden" name="remove_logo" value={removeLogo ? "1" : "0"} />
         </section>
 
+        {/* Name style */}
+        <section>
+          <h2 className="label text-base">3. Your name</h2>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {FONTS.map((f) => (
+              <button
+                type="button"
+                key={f.id}
+                onClick={() => setStyle("font", f.id)}
+                className={`flex flex-col items-center gap-1 rounded-2xl border-2 px-2 py-3 transition ${ns.font === f.id ? "border-violet bg-soft shadow-md" : "border-line hover:border-ink-soft"}`}
+              >
+                <span className="max-w-full truncate text-xl" style={{ fontFamily: `"imor-${f.id}"`, fontWeight: f.weight }}>
+                  {v.name || "Your shop"}
+                </span>
+                <span className="text-xs text-ink-soft">{f.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <span className="label">Size</span>
+              <div className="flex gap-2">
+                {NAME_SIZES.map((s) => (
+                  <button type="button" key={s.id} onClick={() => setStyle("size", s.id)} className={`btn flex-1 border-2 px-2 ${ns.size === s.id ? "border-violet bg-soft" : "border-line"}`}>
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <span className="label">Letter spacing</span>
+              <div className="flex gap-2">
+                {SPACINGS.map((s) => (
+                  <button
+                    type="button"
+                    key={s.id}
+                    onClick={() => setStyle("spacing", s.id)}
+                    className={`btn flex-1 whitespace-nowrap border-2 px-1 text-sm ${ns.spacing === s.id ? "border-violet bg-soft" : "border-line"}`}
+                    style={{ letterSpacing: `${s.em}em` }}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="mt-4">
+            <span className="label">Colour</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setStyle("color", null)}
+                className={`btn border-2 px-4 ${ns.color === null ? "border-violet bg-soft" : "border-line"}`}
+              >
+                Automatic
+              </button>
+              {Array.from(new Set(["#ffffff", "#1a1a1a", v.accent_color.toLowerCase(), "#f4cd91", "#e8b04b"])).map((c) => (
+                <button
+                  type="button"
+                  key={c}
+                  aria-label={`Colour ${c}`}
+                  onClick={() => setStyle("color", c)}
+                  className={`h-11 w-11 rounded-full border-2 ${ns.color === c ? "border-violet ring-2 ring-violet/40" : "border-line"}`}
+                  style={{ background: c }}
+                />
+              ))}
+              <label className="flex items-center gap-2 text-sm text-ink-soft">
+                Any colour
+                <input type="color" value={ns.color ?? textOn(v.brand_color)} onChange={(e) => setStyle("color", e.target.value)} className="h-9 w-11 cursor-pointer rounded" />
+              </label>
+            </div>
+          </div>
+          <input type="hidden" name="name_font" value={ns.font} />
+          <input type="hidden" name="name_size" value={ns.size} />
+          <input type="hidden" name="name_color" value={ns.color ?? ""} />
+          <input type="hidden" name="name_spacing" value={ns.spacing} />
+          <p className="mt-2 text-sm text-ink-soft">
+            Font: {fontById(ns.font).label}. On iPhone and Android Wallets your styled name shows as the card&apos;s logo.
+          </p>
+        </section>
+
+        {/* Stamp picture */}
+        <section>
+          <h2 className="label text-base">4. Your stamps</h2>
+          <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
+            {STAMP_ICONS.map((s) => (
+              <button
+                type="button"
+                key={s.id}
+                onClick={() => setIcon(s.id)}
+                title={s.label}
+                className={`flex flex-col items-center gap-1 rounded-2xl border-2 p-2 transition ${icon === s.id ? "border-violet bg-soft shadow-md" : "border-line hover:border-ink-soft"}`}
+              >
+                <span className="flex h-12 w-12 items-center justify-center rounded-full" style={{ background: v.accent_color }}>
+                  <StampIcon id={s.id} color={textOn(v.accent_color)} cut={v.accent_color} size={26} />
+                </span>
+                <span className="text-center text-[11px] leading-tight text-ink-soft">{s.label}</span>
+              </button>
+            ))}
+          </div>
+          <input type="hidden" name="stamp_icon" value={icon} />
+        </section>
+
         {/* Reward */}
         <section className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <h2 className="label text-base">3. The reward</h2>
+            <h2 className="label text-base">5. The reward</h2>
             <input value={v.reward_text} onChange={(e) => set("reward_text", e.target.value)} maxLength={60} className="field" />
           </div>
           {v.mode === "stamps" ? (
@@ -127,7 +235,7 @@ export function CardEditor({ initial, welcome }: { initial: Init; welcome: boole
 
         {/* How often a customer can earn a stamp */}
         <section>
-          <h2 className="label text-base">4. When do customers get a stamp?</h2>
+          <h2 className="label text-base">6. When do customers get a stamp?</h2>
           <div className="grid grid-cols-3 gap-3">
             {FREQUENCIES.map((f) => {
               const active = frequencyOf(v) === f.id;
@@ -221,7 +329,7 @@ export function CardEditor({ initial, welcome }: { initial: Init; welcome: boole
       {/* Live preview */}
       <aside className="order-first lg:order-none">
         <div className="sticky top-6 flex flex-col items-center gap-5">
-          <LoyaltyCard look={{ ...v, logo_url: logoPreview }} firstName="Sam" stamps={Math.min(3, v.stamps_required - 1)} points={Math.round(v.points_required * 0.3)} />
+          <LoyaltyCard look={{ ...v, logo_url: logoPreview, name_style: ns, stamp_icon: icon }} firstName="Sam" stamps={Math.min(3, v.stamps_required - 1)} points={Math.round(v.points_required * 0.3)} />
           {state.error && <p className="text-center text-bad">{state.error}</p>}
           {state.ok && <p className="text-center font-medium text-good">✓ {state.ok}</p>}
           <button disabled={pending} className="btn-primary w-full max-w-[380px] py-5 text-xl">

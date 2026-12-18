@@ -3,6 +3,12 @@
  * Kept free of server code so the portal can render it live while the owner edits.
  */
 
+import { nameStyleOf, stampIconOf, textOn } from "@/lib/design";
+import { StampIcon, GiftIcon } from "./StampIcon";
+import { StyledName } from "./StyledName";
+
+export { textOn };
+
 export type CardLook = {
   name: string;
   logo_url: string | null;
@@ -12,13 +18,11 @@ export type CardLook = {
   mode: "stamps" | "points";
   stamps_required: number;
   points_required: number;
+  /** Card designer (optional: sensible defaults when missing). */
+  name_style?: unknown;
+  stamp_icon?: string | null;
+  kind?: string;
 };
-
-export function textOn(hex: string) {
-  const n = parseInt(hex.replace("#", "").padEnd(6, "0").slice(0, 6), 16);
-  const lum = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-  return lum > 150 ? "#1a1a1a" : "#ffffff";
-}
 
 export function LoyaltyCard({
   look,
@@ -38,7 +42,10 @@ export function LoyaltyCard({
   const fg = textOn(look.brand_color);
   const total = look.stamps_required;
   const stampCols = total <= 5 ? total : 5;
-  const rewardLine = look.mode === "stamps" ? look.reward_text : look.reward_text;
+  const rewardLine = look.reward_text;
+  const nameStyle = nameStyleOf(look.name_style);
+  const icon = stampIconOf(look);
+  const iconPx = size === "sm" ? 18 : 24;
 
   return (
     <div
@@ -62,7 +69,9 @@ export function LoyaltyCard({
             {look.name.slice(0, 1).toUpperCase()}
           </div>
         )}
-        <div className="min-w-0 flex-1 truncate font-bold leading-tight">{look.name}</div>
+        <div className="min-w-0 flex-1">
+          <StyledName name={look.name} style={nameStyle} background={look.brand_color} basePx={size === "sm" ? 15 : 17} />
+        </div>
         {rewards > 0 ? (
           <div className="rounded-full px-3 py-1 text-xs font-bold" style={{ background: look.accent_color, color: textOn(look.accent_color) }}>
             🎁 {rewards} ready
@@ -82,14 +91,22 @@ export function LoyaltyCard({
               return (
                 <div
                   key={i}
-                  className={`flex aspect-square items-center justify-center rounded-full leading-none transition ${size === "sm" ? "text-base" : "text-xl"} ${filled ? "font-black" : "border border-dashed"}`}
+                  className={`flex aspect-square items-center justify-center rounded-full leading-none transition ${filled ? "" : "border border-dashed"}`}
                   style={
                     filled
                       ? { background: look.accent_color, color: textOn(look.accent_color) }
                       : { borderColor: `${fg}70`, color: `${fg}90` }
                   }
                 >
-                  {filled ? "✓" : i === total - 1 ? "🎁" : "·"}
+                  {filled ? (
+                    <StampIcon id={icon} color={textOn(look.accent_color)} cut={look.accent_color} size={iconPx} />
+                  ) : i === total - 1 ? (
+                    <GiftIcon color={`${fg}b0`} size={iconPx} />
+                  ) : (
+                    <span className="opacity-40">
+                      <StampIcon id={icon} color={fg} cut={look.brand_color} size={Math.round(iconPx * 0.7)} />
+                    </span>
+                  )}
                 </div>
               );
             })}

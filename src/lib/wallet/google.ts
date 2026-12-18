@@ -50,6 +50,11 @@ export function loyaltyClass(b: Business) {
       sourceUri: { uri: b.logo_url || `${appUrl()}/brand/imor-mark.png` },
       contentDescription: { defaultValue: { language: "en-GB", value: `${b.name} logo` } },
     },
+    // The shop's name in its chosen font (drawn by us, see art.tsx).
+    wideProgramLogo: {
+      sourceUri: { uri: `${appUrl()}/api/art/name/${b.id}?v=${b.design_version}` },
+      contentDescription: { defaultValue: { language: "en-GB", value: b.name } },
+    },
     hexBackgroundColor: b.brand_color,
     countryCode: "GB",
     reviewStatus: "UNDER_REVIEW",
@@ -75,6 +80,15 @@ export function loyaltyObject(b: Business, c: Card, treats: Reward[] = []) {
       label: "Rewards ready",
       balance: { int: c.rewards_available },
     },
+    // Stamp picture at the bottom of the card front (one image per stamp count, cached).
+    ...(r.mode === "stamps"
+      ? {
+          heroImage: {
+            sourceUri: { uri: `${appUrl()}/api/art/stamps/${b.id}/${Math.min(c.stamps, r.stamps_required)}?v=${b.design_version}-${r.stamps_required}` },
+            contentDescription: { defaultValue: { language: "en-GB", value: `${progressLabel(c, r)} stamps` } },
+          },
+        }
+      : {}),
     rotatingBarcode: {
       type: "QR_CODE",
       valuePattern: `IMOR:${c.code}:{totp_value_0}`,
@@ -99,6 +113,7 @@ export function loyaltyObject(b: Business, c: Card, treats: Reward[] = []) {
         header: "Your reward",
         body: r.mode === "stamps" ? `${b.reward_text} after ${r.stamps_required} visits` : `${b.reward_text} at ${r.points_required} points`,
       },
+      { id: "imor", header: "Powered by iMor", body: "Digital loyalty cards · imor.co.uk" },
     ],
     linksModuleData: {
       uris: [{ id: "card", uri: `${appUrl()}/c/${c.id}`, description: "View my card" }],

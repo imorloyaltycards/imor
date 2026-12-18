@@ -1,5 +1,6 @@
 import { requireBusiness } from "@/lib/owner";
 import { CardEditor } from "./CardEditor";
+import { nameStyleOf, stampIconOf } from "@/lib/design";
 
 export const metadata = { title: "My card" };
 
@@ -10,7 +11,7 @@ export default async function CardPage({ searchParams }: PageProps<"/portal/card
     <div>
       {welcome && <div className="mb-2 text-sm font-medium uppercase tracking-[0.18em] text-ink-soft">Step 2 of 2</div>}
       <h1 className="font-display text-3xl font-semibold">{welcome ? "Make it yours" : "My card"}</h1>
-      <p className="mt-1 text-lg text-ink-soft">Pick a look, add your logo, choose the reward. Changes show live.</p>
+      <p className="mt-1 text-lg text-ink-soft">Pick colours, style your name, choose your stamps and reward. Changes show live.</p>
       <CardEditor
         initial={{
           name: b.name,
@@ -25,6 +26,9 @@ export default async function CardPage({ searchParams }: PageProps<"/portal/card
           max_stamps_per_day: b.max_stamps_per_day,
           stamp_gap_minutes: b.stamp_gap_minutes,
           welcome_stamps: b.welcome_stamps,
+          name_style: nameStyleOf(b.name_style),
+          stamp_icon: stampIconOf(b),
+          kind: b.kind,
         }}
         welcome={welcome}
       />

@@ -24,6 +24,9 @@ export type Business = {
   stamp_gap_minutes: number;
   welcome_stamps: number;
   rewards_settings: unknown;
+  name_style: unknown;
+  stamp_icon: string | null;
+  design_version: number;
   status: "trial" | "active" | "restricted";
   trial_ends_at: string | Date;
   free_customer_cap: number | null;

@@ -73,3 +73,18 @@ body {
 @utility panel {
   @apply rounded-3xl border border-line bg-paper p-6 shadow-[0_12px_50px_#4d278312];
 }
+
+/* Card designer fonts (SIL Open Font License). Only the ones a page uses are downloaded. */
+@font-face { font-family: "imor-inter"; src: url("/fonts/inter-700.woff") format("woff"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "imor-montserrat"; src: url("/fonts/montserrat-800.woff") format("woff"); font-weight: 800; font-display: swap; }
+@font-face { font-family: "imor-poppins"; src: url("/fonts/poppins-700.woff") format("woff"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "imor-playfair"; src: url("/fonts/playfair-display-700.woff") format("woff"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "imor-lora"; src: url("/fonts/lora-700.woff") format("woff"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "imor-cinzel"; src: url("/fonts/cinzel-700.woff") format("woff"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "imor-abril"; src: url("/fonts/abril-fatface-400.woff") format("woff"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "imor-bebas"; src: url("/fonts/bebas-neue-400.woff") format("woff"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "imor-oswald"; src: url("/fonts/oswald-600.woff") format("woff"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "imor-righteous"; src: url("/fonts/righteous-400.woff") format("woff"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "imor-pacifico"; src: url("/fonts/pacifico-400.woff") format("woff"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "imor-dancing"; src: url("/fonts/dancing-script-700.woff") format("woff"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "imor-caveat"; src: url("/fonts/caveat-700.woff") format("woff"); font-weight: 700; font-display: swap; }

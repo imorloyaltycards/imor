@@ -110,9 +110,21 @@ export async function saveCard(_p: FormState, fd: FormData): Promise<FormState> 
     logoUrl = null;
   }
 
+  // Card designer
+  const { nameStyleOf, STAMP_ICONS } = await import("@/lib/design");
+  const nameStyle = nameStyleOf({
+    font: String(fd.get("name_font") ?? ""),
+    size: String(fd.get("name_size") ?? ""),
+    color: String(fd.get("name_color") ?? "") || null,
+    spacing: String(fd.get("name_spacing") ?? ""),
+  });
+  const iconRaw = String(fd.get("stamp_icon") ?? "");
+  const stampIcon = STAMP_ICONS.some((s) => s.id === iconRaw) ? iconRaw : b.stamp_icon;
+
   await q(
-    `update businesses set name=$2, reward_text=$3, brand_color=$4, accent_color=$5, welcome_stamps=$6, logo_url=$7 where id=$1`,
-    [b.id, name, reward, brand, accent, welcome, logoUrl],
+    `update businesses set name=$2, reward_text=$3, brand_color=$4, accent_color=$5, welcome_stamps=$6, logo_url=$7,
+       name_style=($8::text)::jsonb, stamp_icon=$9, design_version = design_version + 1 where id=$1`,
+    [b.id, name, reward, brand, accent, welcome, logoUrl, JSON.stringify(nameStyle), stampIcon],
   );
 
   // Rules: re-applied to every card without taking anything away.

@@ -188,6 +188,10 @@ create index if not exists campaign_recipients_card_idx on campaign_recipients(c
 -- (personal treat from the owner/staff, We miss you offer, later surprise/birthday).
 -- Separate from stamps: issuing or using a treat never changes the stamp card.
 alter table businesses add column if not exists rewards_settings jsonb not null default '{}'::jsonb;
+-- Card designer: name font/size/colour/spacing, and the stamp picture (null = default for the shop type).
+alter table businesses add column if not exists name_style jsonb not null default '{}'::jsonb;
+alter table businesses add column if not exists stamp_icon text;
+alter table businesses add column if not exists design_version int not null default 0; -- bumps image URLs so Google refetches
 create table if not exists rewards (
   id             uuid primary key default gen_random_uuid(),
   business_id    uuid not null references businesses(id) on delete cascade,

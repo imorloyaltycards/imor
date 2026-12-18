@@ -7,6 +7,7 @@ import { APPLE_WWDR_G4 } from "./apple-wwdr";
 import { PKPass } from "passkit-generator";
 import type { Business, Card } from "../store";
 import { availableRewards, rewardLine } from "../rewards";
+import { nameImage, stampsImage } from "./art";
 import { progressLabel, rulesOf, visitsToGo } from "./shared";
 
 /**
@@ -102,14 +103,35 @@ export async function buildPkpass(b: Business, c: Card & { apple_auth_token: str
   if (!creds) throw new Error("Apple Wallet is not configured");
   const r = rulesOf(b);
   const icon = await markPng();
-  const logo = await logoBuffer(b);
+  // The shop's name in its chosen font (with its logo, if uploaded), drawn as the pass logo.
+  // Apple's logo area is 160x50 points. Falls back to the plain logo + system-font name if drawing fails.
+  let images: Record<string, Buffer>;
+  let styledName = true;
+  try {
+    const [l1, l2, l3] = await Promise.all([nameImage(b, 160, 50, { withLogo: true }), nameImage(b, 320, 100, { withLogo: true }), nameImage(b, 480, 150, { withLogo: true })]);
+    images = { "logo.png": l1, "logo@2x.png": l2, "logo@3x.png": l3 };
+  } catch (e) {
+    console.error("[apple] name image failed", e);
+    const logo = await logoBuffer(b);
+    images = { "logo.png": logo, "logo@2x.png": logo };
+    styledName = false;
+  }
+  // Stamp cards: the stamp row is a picture across the card (store card strip, 375x144 points).
+  if (r.mode === "stamps") {
+    try {
+      const [s1, s2, s3] = await Promise.all([stampsImage(b, c.stamps, 375, 144), stampsImage(b, c.stamps, 750, 288), stampsImage(b, c.stamps, 1125, 432)]);
+      Object.assign(images, { "strip.png": s1, "strip@2x.png": s2, "strip@3x.png": s3 });
+    } catch (e) {
+      console.error("[apple] stamp image failed", e);
+    }
+  }
+  const hasStrip = "strip.png" in images;
 
   const pass = new PKPass(
     {
       "icon.png": icon,
       "icon@2x.png": icon,
-      "logo.png": logo,
-      "logo@2x.png": logo,
+      ...images,
     },
     {
       wwdr: creds.wwdr,
@@ -124,7 +146,7 @@ export async function buildPkpass(b: Business, c: Card & { apple_auth_token: str
       organizationName: b.name,
       description: `${b.name} loyalty card`,
       serialNumber: c.id,
-      logoText: b.name,
+      ...(styledName ? {} : { logoText: b.name }),
       backgroundColor: hexToRgb(b.brand_color),
       foregroundColor: readableText(b.brand_color),
       labelColor: hexToRgb(b.accent_color),
@@ -134,17 +156,24 @@ export async function buildPkpass(b: Business, c: Card & { apple_auth_token: str
   );
   pass.type = "storeCard";
   pass.headerFields.push({ key: "rewards", label: "REWARDS", value: c.rewards_available });
-  pass.primaryFields.push({
+  const progress = {
     key: "progress",
     label: r.mode === "stamps" ? "STAMPS" : "POINTS",
     value: progressLabel(c, r),
     changeMessage: "%@ on your card",
-  });
+  };
+  // With the stamp picture, the count moves to a smaller line (text on top of the picture would hide the stamps).
+  if (hasStrip) pass.secondaryFields.push(progress);
+  else pass.primaryFields.push(progress);
   pass.secondaryFields.push(
     { key: "name", label: "NAME", value: c.first_name },
-    { key: "reward", label: "REWARD", value: b.reward_text },
+    ...(hasStrip ? [] : [{ key: "reward", label: "REWARD", value: b.reward_text }]),
   );
-  pass.auxiliaryFields.push({ key: "togo", label: "TO GO", value: `${visitsToGo(c, r)} more visits` });
+  pass.auxiliaryFields.push(
+    hasStrip
+      ? { key: "reward", label: "REWARD", value: b.reward_text }
+      : { key: "togo", label: "TO GO", value: `${visitsToGo(c, r)} more visits` },
+  );
   // Treats: the first one on the front (a change pops up on the lock screen), all of them on the back.
   const treats = await availableRewards(c.id);
   if (treats.length) {
@@ -169,7 +198,8 @@ export async function buildPkpass(b: Business, c: Card & { apple_auth_token: str
     { key: "link", label: "Your card online", value: `${appUrl()}/c/${c.id}` },
     { key: "help", label: "Lost your phone?", value: "Add your email on your card page and we can move your stamps to a new phone." },
   );
-  pass.setBarcodes({ message: `IMOR:${c.code}`, format: "PKBarcodeFormatQR", messageEncoding: "iso-8859-1", altText: c.code });
+  pass.backFields.push({ key: "imor", label: "Powered by iMor", value: "Digital loyalty cards · imor.co.uk" });
+  pass.setBarcodes({ message: `IMOR:${c.code}`, format: "PKBarcodeFormatQR", messageEncoding: "iso-8859-1", altText: `${c.code} · Powered by iMor` });
   return pass.getAsBuffer();
 }
 
