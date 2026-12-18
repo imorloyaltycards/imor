@@ -10,11 +10,14 @@ export function CodeForm({
   doneText,
   redirectOnDone,
   cta = "Send me a code",
+  consentLabel,
 }: {
   action: (prev: CodeState, fd: FormData) => Promise<CodeState>;
   doneText: string;
   redirectOnDone?: boolean;
   cta?: string;
+  /** Optional, unticked marketing consent box (protect-your-stamps only). */
+  consentLabel?: string;
 }) {
   const [state, formAction, pending] = useActionState(action, { step: "email" } as CodeState);
   const router = useRouter();
@@ -30,7 +33,15 @@ export function CodeForm({
   return (
     <form action={formAction} className="flex flex-col gap-3">
       {state.step === "email" ? (
-        <input name="email" type="email" required autoComplete="email" placeholder="Your email" className="field" />
+        <>
+          <input name="email" type="email" required autoComplete="email" placeholder="Your email" className="field" />
+          {consentLabel && (
+            <label className="flex items-start gap-3 text-left text-ink-soft">
+              <input type="checkbox" name="marketing" value="1" className="mt-1 h-5 w-5 shrink-0 accent-violet" />
+              <span>{consentLabel}</span>
+            </label>
+          )}
+        </>
       ) : (
         <>
           <p className="text-center text-ink-soft">

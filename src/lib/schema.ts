@@ -156,6 +156,7 @@ alter table businesses add column if not exists stamp_gap_minutes int not null d
 -- Added 18 Dec 2026: "We miss you" messages and win-back offers.
 alter table cards add column if not exists message text;                       -- latest note from the shop (shown on the pass)
 alter table cards add column if not exists messages_opt_out boolean not null default false;
+alter table cards add column if not exists marketing_ok boolean not null default false; -- ticked "happy to get offers by email"
 alter table cards add column if not exists offer_text text;                    -- e.g. "+1 bonus stamp" or "Free cake"
 alter table cards add column if not exists offer_bonus int not null default 0; -- bonus stamps added automatically on the next visit
 alter table cards add column if not exists offer_expires_at timestamptz;
@@ -182,4 +183,39 @@ create table if not exists campaign_recipients (
   primary key (campaign_id, card_id)
 );
 create index if not exists campaign_recipients_card_idx on campaign_recipients(card_id, sent_at desc);
+
+-- Added 18 Dec 2026: one shared record for every treat a customer is given
+-- (personal treat from the owner/staff, We miss you offer, later surprise/birthday).
+-- Separate from stamps: issuing or using a treat never changes the stamp card.
+alter table businesses add column if not exists rewards_settings jsonb not null default '{}'::jsonb;
+create table if not exists rewards (
+  id             uuid primary key default gen_random_uuid(),
+  business_id    uuid not null references businesses(id) on delete cascade,
+  card_id        uuid not null references cards(id) on delete cascade,
+  source         text not null check (source in ('personal','welcome_back','surprise','birthday')),
+  title          text not null,                 -- "Free cookie"
+  message        text,                          -- "Thanks for being a regular!"
+  terms          text,
+  bonus_stamps   int  not null default 0,       -- >0: added automatically at the next scan instead of handed over
+  campaign_id    uuid references campaigns(id) on delete set null,
+  idem_key       text unique,                   -- stops a double tap issuing twice
+  issued_at      timestamptz not null default now(),
+  issued_by_staff uuid references staff(id) on delete set null,
+  issued_by_owner boolean not null default false,
+  expires_at     timestamptz,                   -- null = no expiry
+  state          text not null default 'available' check (state in ('available','redeemed','cancelled')),
+  redeemed_at    timestamptz,
+  redeemed_by_staff uuid references staff(id) on delete set null,
+  redeemed_by_owner boolean not null default false,
+  cancelled_at   timestamptz,
+  cancel_note    text
+);
+create index if not exists rewards_card_idx on rewards(card_id, state);
+create index if not exists rewards_business_idx on rewards(business_id, issued_at desc);
+
+-- Move any We miss you offers stored on the card (first version) into rewards.
+insert into rewards (business_id, card_id, source, title, bonus_stamps, campaign_id, expires_at, issued_by_owner)
+  select business_id, id, 'welcome_back', offer_text, offer_bonus, offer_campaign_id, offer_expires_at, true
+    from cards where offer_text is not null;
+update cards set offer_text = null, offer_bonus = 0, offer_expires_at = null, offer_campaign_id = null where offer_text is not null;
 `;

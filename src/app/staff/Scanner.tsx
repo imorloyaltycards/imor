@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { extraStampAction, giveOfferAction, redeemAction, scanAction, undoAction, type ScanView, type StaffCardView } from "./actions";
+import { extraStampAction, giveTreatAction, redeemAction, sendTreatAction, scanAction, undoAction, type ScanView, type StaffCardView } from "./actions";
 
 /**
  * The staff screen. One job: point the camera at the customer's card.
@@ -9,7 +9,26 @@ import { extraStampAction, giveOfferAction, redeemAction, scanAction, undoAction
  * Then: big name (to check it's their card), progress, Undo, "+1" for extra purchases, and Give reward if one is ready.
  */
 
-type Props = { mode: "stamps" | "points"; stampsRequired: number; pointsRequired: number; rewardText: string; accent: string; maxPerDay: number };
+type TreatOptions = { canSend: boolean; canCustom: boolean; presets: string[] };
+type Props = {
+  mode: "stamps" | "points";
+  stampsRequired: number;
+  pointsRequired: number;
+  rewardText: string;
+  accent: string;
+  maxPerDay: number;
+  treats: TreatOptions;
+};
+
+/** The treat steps that temporarily replace the bottom buttons. */
+type Sheet =
+  | { kind: "give"; id: string; title: string }
+  | { kind: "pick" }
+  | { kind: "send"; preset: string }
+  | { kind: "custom" }
+  | null;
+
+const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 function errorText(r: Extract<ScanView, { ok: false }>, fallbackMax: number): { title: string; body: string } {
   const maxPerDay = r.maxPerDay ?? fallbackMax;
@@ -42,6 +61,8 @@ export function Scanner(p: Props) {
   const [undoId, setUndoId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [added, setAdded] = useState(0);
+  const [sheet, setSheet] = useState<Sheet>(null);
+  const [sendKey, setSendKey] = useState(newKey);
   const [noticeBad, setNoticeBad] = useState(false);
   const [typing, setTyping] = useState(false);
   const [camError, setCamError] = useState(false);
@@ -90,6 +111,7 @@ export function Scanner(p: Props) {
     setUndoId(null);
     setNotice(null);
     setAdded(0);
+    setSheet(null);
     busy.current = false;
     scanner.current?.start().catch(() => setCamError(true));
   }, []);
@@ -150,15 +172,30 @@ export function Scanner(p: Props) {
       }
     });
 
-  const doGiveOffer = () =>
+  const say = (text: string, bad = false) => {
+    setNotice(text);
+    setNoticeBad(bad);
+  };
+
+  const doGiveTreat = (id: string) =>
+    start(async () => {
+      const r = await giveTreatAction(id);
+      setSheet(null);
+      if (!r) return say("Signed out. Enter your PIN again.", true);
+      if (!r.ok) return say(r.error, true);
+      setCard(r.card);
+      say(`Treat given: ${r.title} ✓`);
+    });
+
+  const doSendTreat = (treat: { preset: string } | { title: string; message: string; days: number | null }) =>
     card &&
     start(async () => {
-      const c = await giveOfferAction(card.id);
-      if (c) {
-        setCard(c);
-        setNotice("Offer given ✓");
-        setNoticeBad(false);
-      }
+      const r = await sendTreatAction(card.id, sendKey, treat);
+      if (!r.ok) return say(r.error, true);
+      setSheet(null);
+      setSendKey(newKey()); // the next treat is a new one; a retry of this one reuses the key
+      setCard(r.card);
+      say(`🎁 ${r.title} sent ✓ ${r.delivered}`);
     });
 
   const doRedeem = () =>
@@ -240,11 +277,16 @@ export function Scanner(p: Props) {
               <div className="mt-4 text-2xl font-semibold">
                 {p.mode === "stamps" ? `${card.stamps} of ${p.stampsRequired}` : `${card.points} / ${p.pointsRequired} pts`}
               </div>
-              {card.offer && (
-                <button onClick={doGiveOffer} disabled={pending} className="btn-gold mt-5 w-full py-5 text-xl">
-                  🎁 Give offer: {card.offer}
+              {card.treats.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setSheet({ kind: "give", id: t.id, title: t.title })}
+                  disabled={pending}
+                  className="btn-gold mt-5 w-full py-5 text-xl"
+                >
+                  🎁 Give treat: {t.title}
                 </button>
-              )}
+              ))}
               {card.rewards > 0 && (
                 <button onClick={doRedeem} disabled={pending} className="btn-gold mt-5 w-full py-5 text-xl">
                   🎁 Give reward{card.rewards > 1 ? ` (${card.rewards} ready)` : ""}
@@ -255,13 +297,33 @@ export function Scanner(p: Props) {
 
           {notice && <div className={`mt-3 text-center text-lg font-medium ${noticeBad ? "text-bad" : "text-good"}`}>{notice}</div>}
 
-          {canExtra && (
-            <button onClick={doExtra} disabled={pending} className="btn-ghost mt-4 w-full py-4 text-xl">
-              +1 {unit} <span className="ml-1 text-base font-normal text-ink-soft">bought more</span>
-            </button>
+          {sheet ? (
+            <TreatSheet
+              sheet={sheet}
+              name={card?.firstName ?? ""}
+              options={p.treats}
+              pending={pending}
+              onPick={setSheet}
+              onGive={doGiveTreat}
+              onSend={doSendTreat}
+              onCancel={() => setSheet(null)}
+            />
+          ) : (
+            <>
+              {canExtra && (
+                <button onClick={doExtra} disabled={pending} className="btn-ghost mt-4 w-full py-4 text-xl">
+                  +1 {unit} <span className="ml-1 text-base font-normal text-ink-soft">bought more</span>
+                </button>
+              )}
+              {card && p.treats.canSend && (
+                <button onClick={() => setSheet({ kind: "pick" })} disabled={pending} className="btn-ghost mt-3 w-full py-4 text-xl">
+                  🎁 Send a treat
+                </button>
+              )}
+            </>
           )}
 
-          <div className="mt-auto flex gap-3 pt-5">
+          <div className={`mt-auto flex gap-3 pt-5 ${sheet ? "hidden" : ""}`}>
             {undoId && (
               <button onClick={doUndo} disabled={pending} className="btn-ghost flex-1">
                 ↩ Undo
@@ -273,6 +335,98 @@ export function Scanner(p: Props) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function TreatSheet(props: {
+  sheet: NonNullable<Sheet>;
+  name: string;
+  options: TreatOptions;
+  pending: boolean;
+  onPick: (s: Sheet) => void;
+  onGive: (id: string) => void;
+  onSend: (t: { preset: string } | { title: string; message: string; days: number | null }) => void;
+  onCancel: () => void;
+}) {
+  const { sheet, name, options, pending } = props;
+  const [title, setTitle] = useState("");
+  const [message, setMessage] = useState("");
+  const [days, setDays] = useState<number | null>(30);
+  const cancel = (
+    <button onClick={props.onCancel} disabled={pending} className="btn-ghost w-full">
+      Cancel
+    </button>
+  );
+
+  if (sheet.kind === "give") {
+    return (
+      <div className="panel mt-4 flex flex-col gap-3 text-center">
+        <div className="text-xl">
+          Give <b>{sheet.title}</b> to {name}?
+        </div>
+        <button onClick={() => props.onGive(sheet.id)} disabled={pending} className="btn-gold w-full py-5 text-xl">
+          {pending ? "…" : "✓ Yes, give it"}
+        </button>
+        {cancel}
+      </div>
+    );
+  }
+  if (sheet.kind === "send") {
+    return (
+      <div className="panel mt-4 flex flex-col gap-3 text-center">
+        <div className="text-xl">
+          Send <b>{sheet.preset}</b> to {name}?
+        </div>
+        <p className="text-sm text-ink-soft">It goes on their card for next time (lasts 30 days).</p>
+        <button onClick={() => props.onSend({ preset: sheet.preset })} disabled={pending} className="btn-primary w-full py-5 text-xl">
+          {pending ? "Sending…" : "🎁 Send"}
+        </button>
+        {cancel}
+      </div>
+    );
+  }
+  if (sheet.kind === "custom") {
+    return (
+      <div className="panel mt-4 flex flex-col gap-3">
+        <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} placeholder="Treat, e.g. Free cake" className="field" />
+        <textarea
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          maxLength={300}
+          rows={2}
+          placeholder={`Message (optional), e.g. Thanks for being such a lovely regular, ${name}!`}
+          className="field"
+        />
+        <div className="flex gap-2">
+          {([[7, "1 week"], [30, "1 month"], [null, "No end date"]] as const).map(([d, label]) => (
+            <button key={label} type="button" onClick={() => setDays(d)} className={`btn flex-1 border-2 px-2 ${days === d ? "border-violet bg-soft" : "border-line"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <button onClick={() => props.onSend({ title, message, days })} disabled={pending || !title.trim()} className="btn-primary w-full py-5 text-xl disabled:opacity-50">
+          {pending ? "Sending…" : `🎁 Send to ${name}`}
+        </button>
+        {cancel}
+      </div>
+    );
+  }
+  return (
+    <div className="mt-4 flex flex-col gap-3">
+      <div className="grid grid-cols-2 gap-3">
+        {options.presets.map((t) => (
+          <button key={t} onClick={() => props.onPick({ kind: "send", preset: t })} className="btn-ghost min-h-20 py-4 text-lg leading-tight">
+            {t}
+          </button>
+        ))}
+        {options.canCustom && (
+          <button onClick={() => props.onPick({ kind: "custom" })} className="btn-ghost min-h-20 py-4 text-lg leading-tight">
+            ✏️ Custom treat
+          </button>
+        )}
+      </div>
+      {cancel}
     </div>
   );
 }

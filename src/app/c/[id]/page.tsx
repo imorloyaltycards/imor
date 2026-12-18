@@ -2,7 +2,8 @@ import { learnAppUrl } from "@/lib/url";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import type { Metadata } from "next";
-import { activeOffer, getBusiness, getCard } from "@/lib/store";
+import { getBusiness, getCard } from "@/lib/store";
+import { availableRewards, rewardLine } from "@/lib/rewards";
 import { visitsToGo } from "@/lib/loyalty";
 import { appleConfigured, googleConfigured } from "@/lib/wallet";
 import { LoyaltyCard } from "@/components/LoyaltyCard";
@@ -29,7 +30,7 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
   const showGoogle = !isIOS;
   const showApple = !isAndroid;
   const toGo = visitsToGo(card, b);
-  const offer = activeOffer(card);
+  const treats = await availableRewards(card.id);
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center px-6 pb-12 pt-8">
@@ -39,14 +40,25 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
         </div>
       )}
 
-      {(card.message || offer) && (
-        <div className="mb-6 w-full rounded-2xl bg-soft px-5 py-4 text-center">
-          {card.message && <p className="text-lg">{card.message}</p>}
-          {offer && (
-            <p className="mt-2 text-lg font-semibold text-violet">
-              🎁 {offer.text} · until {offer.expires.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
-            </p>
-          )}
+      {sp.emails === "off" && (
+        <div className="mb-6 w-full rounded-2xl bg-soft px-5 py-3 text-center">Done. No more offer emails from {b.name}.</div>
+      )}
+
+      {card.message && !treats.some((t) => t.message === card.message) && (
+        <div className="mb-6 w-full rounded-2xl bg-soft px-5 py-4 text-center text-lg">{card.message}</div>
+      )}
+
+      {treats.length > 0 && (
+        <div className="mb-6 flex w-full flex-col gap-3">
+          {treats.map((t) => (
+            <div key={t.id} className="rounded-2xl border-2 border-violet/30 bg-soft px-5 py-4 text-center">
+              <div className="text-xl font-semibold text-violet">🎁 {t.title}</div>
+              {t.message && <p className="mt-1">{t.message}</p>}
+              <p className="mt-1 text-sm text-ink-soft">
+                {t.expires_at ? rewardLine(t).replace(`${t.title} · `, "Use ") + " · " : ""}Show your card at the counter
+              </p>
+            </div>
+          ))}
         </div>
       )}
 
@@ -105,7 +117,12 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
             Add your email so you never lose your stamps if you lose or change your phone. We won&apos;t send you
             spam.
           </p>
-          <CodeForm action={protectAction.bind(null, card.id)} doneText="Your stamps are protected." cta="Protect my stamps" />
+          <CodeForm
+            action={protectAction.bind(null, card.id)}
+            doneText="Your stamps are protected."
+            cta="Protect my stamps"
+            consentLabel={`Happy to get the odd offer from ${b.name} by email (optional)`}
+          />
         </section>
       )}
 

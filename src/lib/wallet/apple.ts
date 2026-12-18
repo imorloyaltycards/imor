@@ -6,7 +6,7 @@ import forge from "node-forge";
 import { APPLE_WWDR_G4 } from "./apple-wwdr";
 import { PKPass } from "passkit-generator";
 import type { Business, Card } from "../store";
-import { activeOffer } from "../offer";
+import { availableRewards, rewardLine } from "../rewards";
 import { progressLabel, rulesOf, visitsToGo } from "./shared";
 
 /**
@@ -145,9 +145,24 @@ export async function buildPkpass(b: Business, c: Card & { apple_auth_token: str
     { key: "reward", label: "REWARD", value: b.reward_text },
   );
   pass.auxiliaryFields.push({ key: "togo", label: "TO GO", value: `${visitsToGo(c, r)} more visits` });
-  const offer = activeOffer(c);
-  if (offer) pass.auxiliaryFields.push({ key: "offer", label: "🎁 OFFER", value: offer.text });
+  // Treats: the first one on the front (a change pops up on the lock screen), all of them on the back.
+  const treats = await availableRewards(c.id);
+  if (treats.length) {
+    pass.auxiliaryFields.push({
+      key: "treat",
+      label: "🎁 TREAT",
+      value: treats.length > 1 ? `${treats[0].title} +${treats.length - 1} more` : treats[0].title,
+      changeMessage: "🎁 %@",
+    });
+  }
   pass.backFields.push(
+    {
+      key: "treats",
+      label: "Your treats",
+      value: treats.length
+        ? treats.map((r) => `🎁 ${rewardLine(r)}${r.message ? `\n${r.message}` : ""}`).join("\n\n") + "\n\nShow your card at the counter."
+        : "None right now.",
+    },
     // Always present, so a new note from the shop counts as a change and shows on the lock screen.
     { key: "news", label: `From ${b.name}`, value: c.message || "Thanks for visiting!", changeMessage: "%@" },
     { key: "code", label: "Card number", value: c.code },

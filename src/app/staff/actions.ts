@@ -5,8 +5,10 @@ import { q } from "@/lib/db";
 import { checkSecret } from "@/lib/crypto";
 import { learnAppUrl } from "@/lib/url";
 import { clearStaff, getOwner, getStaff, setStaffSession } from "@/lib/session";
-import { activeOffer, getBusiness, getBusinessBySlug, redeem, stamp, stampExtra, undo, type Card, type ScanResult } from "@/lib/store";
-import { giveOffer } from "@/lib/winback";
+import { getBusiness, getBusinessBySlug, getCard, redeem, stamp, stampExtra, undo, type Card, type ScanResult } from "@/lib/store";
+import { availableRewards, canSendTreat, issueReward, redeemReward, rewardLine, rewardSettings } from "@/lib/rewards";
+import { notifyCustomer } from "@/lib/notify";
+import { onCardChanged } from "@/lib/wallet";
 
 export type StaffCardView = {
   id: string;
@@ -16,15 +18,15 @@ export type StaffCardView = {
   rewards: number;
   visits: number;
   memberSince: string;
-  /** A "we miss you" gift to hand over (e.g. "Free cake"). Bonus-stamp offers are added automatically instead. */
-  offer: string | null;
+  /** Treats waiting to be handed over (bonus-stamp treats are added automatically instead). */
+  treats: { id: string; title: string; line: string; message: string | null }[];
 };
 
 export type ScanView =
   | { ok: true; card: StaffCardView; eventId: string; rewardJustEarned: boolean; bonusApplied?: string }
   | { ok: false; error: "not_found" | "expired_code" | "already_today" | "too_soon" | "no_recent_visit" | "signed_out"; card?: StaffCardView; minutesLeft?: number; undoEventId?: string; maxPerDay?: number };
 
-const view = (c: Card): StaffCardView => ({
+const view = async (c: Card): Promise<StaffCardView> => ({
   id: c.id,
   firstName: c.first_name,
   stamps: c.stamps,
@@ -32,10 +34,9 @@ const view = (c: Card): StaffCardView => ({
   rewards: c.rewards_available,
   visits: c.total_visits,
   memberSince: new Date(c.created_at).toLocaleDateString("en-GB", { month: "short", year: "numeric" }),
-  offer: (() => {
-    const o = activeOffer(c);
-    return o && o.bonus === 0 ? o.text : null;
-  })(),
+  treats: (await availableRewards(c.id))
+    .filter((r) => r.bonus_stamps === 0)
+    .map((r) => ({ id: r.id, title: r.title, line: rewardLine(r), message: r.message })),
 });
 
 /** Staff on the till, or the owner (who can always stamp). */
@@ -85,9 +86,9 @@ export async function extraStampAction(cardId: string): Promise<ScanView> {
   return toView(await stampExtra(b, cardId, w.staffId), b.max_stamps_per_day);
 }
 
-function toView(r: ScanResult, maxPerDay: number): ScanView {
-  if (r.ok) return { ok: true, card: view(r.card), eventId: r.eventId, rewardJustEarned: r.rewardJustEarned, bonusApplied: r.bonusApplied };
-  return { ok: false, error: r.error, card: r.card ? view(r.card) : undefined, minutesLeft: r.minutesLeft, undoEventId: r.undoEventId, maxPerDay };
+async function toView(r: ScanResult, maxPerDay: number): Promise<ScanView> {
+  if (r.ok) return { ok: true, card: await view(r.card), eventId: r.eventId, rewardJustEarned: r.rewardJustEarned, bonusApplied: r.bonusApplied };
+  return { ok: false, error: r.error, card: r.card ? await view(r.card) : undefined, minutesLeft: r.minutesLeft, undoEventId: r.undoEventId, maxPerDay };
 }
 
 export async function redeemAction(cardId: string) {
@@ -95,16 +96,61 @@ export async function redeemAction(cardId: string) {
   if (!w) return null;
   const b = (await getBusiness(w.businessId))!;
   const r = await redeem(b, cardId, w.staffId);
-  return r ? { card: view(r.card), eventId: r.eventId } : null;
+  return r ? { card: await view(r.card), eventId: r.eventId } : null;
 }
 
-/** Staff hand over a "we miss you" gift. */
-export async function giveOfferAction(cardId: string) {
+/** Staff hand over a treat (after one confirm tap). Marked used on the server straight away; works only once. */
+export async function giveTreatAction(rewardId: string) {
   const w = await who();
   if (!w) return null;
   const b = (await getBusiness(w.businessId))!;
-  const c = await giveOffer(b, cardId);
-  return c ? view(c) : null;
+  const r = await redeemReward(b, rewardId, { staffId: w.staffId, owner: w.staffId == null });
+  if (!r) return { ok: false as const, error: "This treat was already used or has expired." };
+  const c = (await getCard(r.card_id))!;
+  await onCardChanged(b, c); // refresh their Wallet card so the treat disappears
+  return { ok: true as const, card: await view(c), title: r.title };
+}
+
+export type SendTreatResult =
+  | { ok: true; card: StaffCardView; title: string; delivered: string }
+  | { ok: false; error: string };
+
+/**
+ * "Send a treat" from the till: a preset (staff, if the owner allows it) or a custom treat (owner only).
+ * idemKey comes from the screen, so a double tap or a retry after a dropped connection issues it once.
+ */
+export async function sendTreatAction(
+  cardId: string,
+  idemKey: string,
+  treat: { preset: string } | { title: string; message: string; days: number | null },
+): Promise<SendTreatResult> {
+  const w = await who();
+  if (!w) return { ok: false, error: "Signed out. Enter your PIN again." };
+  const b = (await getBusiness(w.businessId))!;
+  const actor = { staffId: w.staffId, owner: w.staffId == null };
+  const s = rewardSettings(b);
+  if (!canSendTreat(s, actor)) return { ok: false, error: "Treats are switched off for staff." };
+  let title: string;
+  let message: string | null = null;
+  let days: number | null = 30;
+  if ("preset" in treat) {
+    if (!s.personal.presets.includes(treat.preset)) return { ok: false, error: "That treat isn't on the list any more." };
+    title = treat.preset;
+  } else {
+    if (!actor.owner) return { ok: false, error: "Only the owner can make a custom treat." };
+    title = treat.title.trim();
+    message = treat.message.trim() || null;
+    days = treat.days;
+    if (!title) return { ok: false, error: "Give the treat a name, e.g. Free cake." };
+  }
+  if (!/^[\w-]{8,64}$/.test(idemKey)) return { ok: false, error: "Please try again." };
+  const r = await issueReward(b, { cardId, source: "personal", title, message, expiresInDays: days, idemKey: `till:${idemKey}` }, actor);
+  if (!r) return { ok: false, error: "Card not found." };
+  const c = (await getCard(cardId))!;
+  const d = await notifyCustomer(b, c, message ?? `A treat from ${b.name}: ${title}`, r);
+  const delivered =
+    d.wallet === "apple" ? "On their Apple Wallet card" : d.wallet === "google" ? "On their Google Wallet card" : "On their card page";
+  return { ok: true, card: await view(c), title: r.title, delivered: delivered + (d.email ? " and by email" : "") };
 }
 
 export async function undoAction(eventId: string) {
@@ -112,5 +158,5 @@ export async function undoAction(eventId: string) {
   if (!w) return null;
   const b = (await getBusiness(w.businessId))!;
   const c = await undo(b, eventId);
-  return c ? view(c) : null;
+  return c ? await view(c) : null;
 }

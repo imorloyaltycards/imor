@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { getBusiness, getBusinessBySlug, getCard } from "@/lib/store";
 import { checkCode, sendCode } from "@/lib/recovery";
 
-export type CodeState = { step: "email" | "code" | "done"; email?: string; error?: string; cardId?: string };
+export type CodeState = { step: "email" | "code" | "done"; email?: string; error?: string; cardId?: string; marketing?: boolean };
 
 /** Add/verify an email on an existing card ("protect your stamps"). */
 export async function protectAction(cardId: string, prev: CodeState, fd: FormData): Promise<CodeState> {
@@ -15,9 +15,14 @@ export async function protectAction(cardId: string, prev: CodeState, fd: FormDat
   if (prev.step === "email") {
     const email = String(fd.get("email") ?? "");
     const r = await sendCode(b, email, card.id);
-    return r.ok ? { step: "code", email: email.trim().toLowerCase() } : { step: "email", error: r.error };
+    return r.ok ? { step: "code", email: email.trim().toLowerCase(), marketing: fd.get("marketing") === "1" } : { step: "email", error: r.error };
   }
   const ok = await checkCode(b, prev.email ?? "", String(fd.get("code") ?? ""));
+  if (ok) {
+    // Consent is only recorded once they've proved the email is theirs.
+    const { q } = await import("@/lib/db");
+    await q("update cards set marketing_ok = $2 where id = $1", [card.id, prev.marketing === true]);
+  }
   return ok ? { step: "done" } : { ...prev, error: "That code didn't work. Check the email and try again." };
 }
 

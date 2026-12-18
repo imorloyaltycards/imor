@@ -9,7 +9,7 @@ import { clearOwner, setOwnerSession } from "@/lib/session";
 import { requireBusiness, requireOwner } from "@/lib/owner";
 import { changeRules, getBusiness, uniqueSlug } from "@/lib/store";
 import { KINDS, THEMES, type Kind } from "@/lib/presets";
-import { onBusinessChanged } from "@/lib/wallet";
+import { onBusinessChanged, onCardChanged } from "@/lib/wallet";
 
 type FormState = { error?: string; ok?: string };
 
@@ -174,4 +174,57 @@ export async function winbackAction(_p: FormState, fd: FormData): Promise<FormSt
   revalidatePath("/portal/winback");
   if (!r.sent) return { error: "Nobody to send to: they were all messaged recently or turned messages off." };
   return { ok: `Sent to ${r.sent} ${r.sent === 1 ? "customer" : "customers"}${r.skipped ? ` (${r.skipped} skipped: messaged recently or turned messages off)` : ""}.` };
+}
+
+// ---------- Treats (rewards) ----------
+
+export async function saveRewardsAction(_p: FormState, fd: FormData): Promise<FormState> {
+  const b = await requireBusiness();
+  const { rewardSettings, saveRewardSettings } = await import("@/lib/rewards");
+  const s = rewardSettings(b);
+  const presets = fd
+    .getAll("preset")
+    .map((v) => String(v).trim().slice(0, 40))
+    .filter(Boolean)
+    .slice(0, 12);
+  s.personal = {
+    enabled: fd.get("personal_enabled") === "1",
+    staffCanSend: fd.get("staff_can_send") === "1",
+    presets: [...new Set(presets)],
+  };
+  if (s.personal.enabled && !s.personal.presets.length) return { error: "Add at least one treat to the list." };
+  await saveRewardSettings(b.id, s);
+  revalidatePath("/portal", "layout");
+  return { ok: "Saved." };
+}
+
+export async function ownerSendTreatAction(cardId: string, _p: FormState, fd: FormData): Promise<FormState> {
+  const b = await requireBusiness();
+  const { issueReward, rewardSettings } = await import("@/lib/rewards");
+  const { notifyCustomer } = await import("@/lib/notify");
+  const { getCard } = await import("@/lib/store");
+  if (!rewardSettings(b).personal.enabled) return { error: "Switch on treats first (Rewards tab)." };
+  const title = String(fd.get("title") ?? "").trim().slice(0, 60);
+  const message = String(fd.get("message") ?? "").trim().slice(0, 300);
+  const daysRaw = String(fd.get("days") ?? "30");
+  const days = daysRaw === "none" ? null : int(daysRaw, 1, 365, 30);
+  const key = String(fd.get("idem") ?? "");
+  if (!title) return { error: "Pick a treat or type one." };
+  if (!/^[\w-]{8,64}$/.test(key)) return { error: "Please try again." };
+  const r = await issueReward(b, { cardId, source: "personal", title, message, expiresInDays: days, idemKey: `owner:${key}` }, { staffId: null, owner: true });
+  if (!r) return { error: "Customer not found." };
+  const c = (await getCard(cardId))!;
+  const d = await notifyCustomer(b, c, message || `A treat from ${b.name}: ${title}`, r);
+  revalidatePath(`/portal/customers/${cardId}`);
+  const where = d.wallet === "apple" ? "their Apple Wallet card" : d.wallet === "google" ? "their Google Wallet card" : "their card page";
+  return { ok: `${title} sent. It's on ${where}${d.email ? " and in their email" : ""}.` };
+}
+
+export async function cancelTreatAction(rewardId: string, cardId: string) {
+  const b = await requireBusiness();
+  const { cancelReward } = await import("@/lib/rewards");
+  const { getCard } = await import("@/lib/store");
+  const r = await cancelReward(b, rewardId, "Withdrawn by owner");
+  if (r) await onCardChanged(b, (await getCard(cardId))!);
+  revalidatePath(`/portal/customers/${cardId}`);
 }

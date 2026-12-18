@@ -3,7 +3,7 @@ import "server-only";
 import fs from "node:fs";
 import { SignJWT, importPKCS8 } from "jose";
 import type { Business, Card } from "../store";
-import { activeOffer } from "../offer";
+import { availableRewards, rewardLine, type Reward } from "../rewards";
 import { progressLabel, rulesOf } from "./shared";
 
 /**
@@ -59,7 +59,7 @@ export function loyaltyClass(b: Business) {
   };
 }
 
-export function loyaltyObject(b: Business, c: Card) {
+export function loyaltyObject(b: Business, c: Card, treats: Reward[] = []) {
   const r = rulesOf(b);
   return {
     id: objectId(c),
@@ -86,7 +86,13 @@ export function loyaltyObject(b: Business, c: Card) {
       },
     },
     textModulesData: [
-      ...(activeOffer(c) ? [{ id: "offer", header: "🎁 Your offer", body: `${activeOffer(c)!.text}. Show your card at the counter.` }] : []),
+      ...treats.slice(0, 5).map((r, i) => ({
+        id: `treat${i}`,
+        header: `🎁 ${r.title}`,
+        body: [r.message, rewardLine(r) !== r.title ? rewardLine(r).replace(`${r.title} · `, "Use ") : null, "Show your card at the counter."]
+          .filter(Boolean)
+          .join(" · "),
+      })),
       ...(c.message ? [{ id: "news", header: `From ${b.name}`, body: c.message }] : []),
       {
         id: "reward",
@@ -107,7 +113,7 @@ export async function saveUrl(b: Business, c: Card) {
   const jwt = await new SignJWT({
     typ: "savetowallet",
     origins: [appUrl()],
-    payload: { loyaltyClasses: [loyaltyClass(b)], loyaltyObjects: [loyaltyObject(b, c)] },
+    payload: { loyaltyClasses: [loyaltyClass(b)], loyaltyObjects: [loyaltyObject(b, c, await availableRewards(c.id))] },
   })
     .setProtectedHeader({ alg: "RS256", typ: "JWT" })
     .setIssuer(acct.client_email)
@@ -155,7 +161,7 @@ async function api(method: string, path: string, body?: unknown) {
 
 /** Push the card's new stamp count to the customer's phone. 404 = not saved to Wallet yet, which is fine. */
 export async function updateObject(b: Business, c: Card) {
-  const res = await api("PUT", `/loyaltyObject/${encodeURIComponent(objectId(c))}`, loyaltyObject(b, c));
+  const res = await api("PUT", `/loyaltyObject/${encodeURIComponent(objectId(c))}`, loyaltyObject(b, c, await availableRewards(c.id)));
   if (!res.ok && res.status !== 404) throw new Error(`Google update ${res.status}: ${await res.text()}`);
 }
 

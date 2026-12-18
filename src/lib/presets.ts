@@ -30,3 +30,16 @@ export type Kind = keyof typeof KINDS;
 
 /** Slugs that clash with app pages. */
 export const RESERVED_SLUGS = new Set(["portal", "staff", "admin", "api", "c", "recover", "brand", "login", "signup", "app", "www", "help", "pricing", "privacy", "terms"]);
+
+/** Ready-made treats owners can send, by shop type (they can edit the list). */
+export const REWARD_PRESETS = {
+  cafe: ["Free coffee on us", "Free cookie", "Slice of cake", "Free size upgrade", "Extra shot"],
+  restaurant: ["Free dessert", "Free drink", "Free starter"],
+  barber: ["Free beard trim", "Free hot towel shave", "£5 off your next cut"],
+  nails: ["Free nail art", "French tip upgrade", "Free hand massage", "£10 off your next treatment"],
+  beauty: ["£10 off your next treatment", "Free brow tidy", "Free treatment upgrade"],
+  massage: ["Free 15-minute upgrade", "Free aromatherapy oils", "£10 off your next visit"],
+  drycleaner: ["Free shirt clean", "Free tie clean", "Free button repair", "Next suit clean on us"],
+  carwash: ["Free tyre shine", "Free wax", "Free interior vacuum", "Free premium upgrade"],
+  other: ["Free treat", "£5 off your next visit"],
+} as const;

@@ -5,8 +5,7 @@ import { addVisit, applyRuleChange, checkStamp, type Progress, type Rules } from
 import { onCardChanged } from "./wallet";
 import { RESERVED_SLUGS } from "./presets";
 import { track } from "./metrics";
-import { activeOffer } from "./offer";
-export { activeOffer };
+import { takeBonusRewards } from "./rewards";
 
 export type Business = {
   id: string;
@@ -24,6 +23,7 @@ export type Business = {
   max_stamps_per_day: number;
   stamp_gap_minutes: number;
   welcome_stamps: number;
+  rewards_settings: unknown;
   status: "trial" | "active" | "restricted";
   trial_ends_at: string | Date;
   free_customer_cap: number | null;
@@ -51,10 +51,7 @@ export type Card = {
   apple_auth_token: string | null;
   message: string | null;
   messages_opt_out: boolean;
-  offer_text: string | null;
-  offer_bonus: number;
-  offer_expires_at: string | Date | null;
-  offer_campaign_id: string | null;
+  marketing_ok: boolean;
   created_at: string | Date;
   updated_at: string | Date;
 };
@@ -230,14 +227,12 @@ async function addStamp(b: Business, cardId: string, staffId: string | null, sam
     }
     const before = progressOf(c);
     let after = addVisit(before, rulesOf(b));
-    // "We miss you" offer with bonus stamps: added automatically on the next visit.
-    const offer = sameVisit ? null : activeOffer(c);
-    const bonus = offer && offer.bonus > 0 ? offer : null;
-    if (bonus) for (let i = 0; i < bonus.bonus; i++) after = addVisit(after, rulesOf(b));
+    // Treats worth bonus stamps (e.g. a We miss you offer) are used up automatically at the next real visit.
+    const bonus = sameVisit ? null : await takeBonusRewards(t, b, c.id, { staffId, owner: staffId == null });
+    if (bonus) for (let i = 0; i < bonus.stamps; i++) after = addVisit(after, rulesOf(b));
     const [u] = await t<Card>(
       `update cards set stamps=$2, points=$3, rewards_available=$4, total_visits = total_visits + $5, last_visit_at = now(),
          message = case when $5 = 1 then null else message end
-         ${bonus ? ", offer_text = null, offer_bonus = 0, offer_expires_at = null" : ""}
        where id = $1 returning *`,
       [c.id, after.stamps, after.points, after.rewards_available, sameVisit ? 0 : 1],
     );
@@ -248,9 +243,6 @@ async function addStamp(b: Business, cardId: string, staffId: string | null, sam
           where card_id = $1 and came_back_at is null and sent_at > now() - interval '30 days'`,
         [c.id],
       );
-      if (bonus && c.offer_campaign_id) {
-        await t("update campaign_recipients set offer_used_at = now() where card_id = $1 and campaign_id = $2", [c.id, c.offer_campaign_id]);
-      }
     }
     const [e] = await t<{ id: string }>(
       `insert into events (business_id, card_id, staff_id, kind, stamps_delta, points_delta, rewards_delta, note)
@@ -262,7 +254,7 @@ async function addStamp(b: Business, cardId: string, staffId: string | null, sam
       card: u,
       eventId: e.id,
       rewardJustEarned: after.rewards_available > before.rewards_available,
-      bonusApplied: bonus ? bonus.text : undefined,
+      bonusApplied: bonus?.stamps ? bonus.titles.join(", ") : undefined,
     };
   });
   if (res.ok) await onCardChanged(b, res.card);

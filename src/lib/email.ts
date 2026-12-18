@@ -1,23 +1,40 @@
 import "server-only";
 
+type Options = {
+  /** Shown as the sender name, e.g. "Larks Café via iMor". The address is always ours (EMAIL_FROM). */
+  fromName?: string;
+  replyTo?: string;
+  /** Marketing emails: adds one-click unsubscribe headers (Gmail/Apple Mail show an Unsubscribe button). */
+  unsubscribeUrl?: string;
+};
+
+/** "iMor <hello@imor.co.uk>" -> "hello@imor.co.uk" */
+const address = (from: string) => from.match(/<([^>]+)>/)?.[1] ?? from;
+
 /**
- * Sends email through Resend (free tier: 3,000 emails/month).
+ * Sends email through Resend (free tier: 3,000 emails/month, 100/day).
  * Without RESEND_API_KEY (local dev) the email is printed to the server log instead.
  */
-export async function sendEmail(to: string, subject: string, text: string) {
+export async function sendEmail(to: string, subject: string, text: string, opts: Options = {}) {
+  const base = process.env.EMAIL_FROM ?? "iMor <hello@imor.co.uk>";
+  const from = opts.fromName ? `${opts.fromName.replace(/[<>"]/g, "")} <${address(base)}>` : base;
   const key = process.env.RESEND_API_KEY;
   if (!key) {
-    console.log(`\n[email:dev] to=${to}\nsubject=${subject}\n${text}\n`);
+    console.log(`\n[email:dev] from=${from} to=${to} replyTo=${opts.replyTo ?? "-"}\nsubject=${subject}\n${text}\n`);
     return;
   }
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
     body: JSON.stringify({
-      from: process.env.EMAIL_FROM ?? "iMor <cards@imor.co.uk>",
+      from,
       to: [to],
       subject,
       text,
+      ...(opts.replyTo ? { reply_to: opts.replyTo } : {}),
+      ...(opts.unsubscribeUrl
+        ? { headers: { "List-Unsubscribe": `<${opts.unsubscribeUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }
+        : {}),
     }),
   });
   if (!res.ok) throw new Error(`Resend ${res.status}: ${await res.text()}`);
