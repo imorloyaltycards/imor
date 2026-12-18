@@ -78,10 +78,10 @@ export default async function StaffPage({ searchParams }: PageProps<"/portal/sta
     <div className="grid gap-8 lg:grid-cols-2">
       <div>
         <h1 className="font-display text-3xl font-semibold">Staff</h1>
-        <p className="mt-1 text-lg text-ink-soft">Each person gets a 4-number PIN to stamp cards.</p>
+        <p className="mt-1 text-lg text-ink-soft">Each person gets a 4-number PIN to use the till screen.</p>
 
         <div className="mt-6 flex flex-col gap-3">
-          {staff.length === 0 && <div className="panel text-ink-soft">No staff yet. You can always stamp cards yourself.</div>}
+          {staff.length === 0 && <div className="panel text-ink-soft">No staff yet. You can always scan cards yourself.</div>}
           {staff.map((s) => (
             <div key={s.id} className="panel flex items-center justify-between py-4">
               <div className="flex items-center gap-3">
@@ -91,7 +91,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/portal/sta
               <details className="text-right">
                 <summary className="cursor-pointer list-none rounded-xl px-3 py-2 text-ink-soft hover:bg-cream">Has left</summary>
                 <form action={removeStaff.bind(null, s.id)} className="mt-2">
-                  <p className="text-sm text-ink-soft">Their PIN stops working straight away. Their name stays on past stamps.</p>
+                  <p className="text-sm text-ink-soft">Their PIN stops working straight away. Their name stays on past visits.</p>
                   <button className="btn-ghost mt-2 py-2">Yes, {s.name} has left</button>
                 </form>
               </details>
@@ -126,7 +126,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/portal/sta
 
       <div className="panel h-fit">
         <h2 className="font-display text-xl font-semibold">Add someone</h2>
-        <p className="mt-1 text-sm text-ink-soft">Give everyone their own PIN, so you can see who stamped what.</p>
+        <p className="mt-1 text-sm text-ink-soft">Give everyone their own PIN, so you can see who did what.</p>
         <ActionForm action={addStaff} submit="Add" className="mt-4 flex flex-col gap-4">
           <input name="name" required placeholder="Name" className="field" />
           <input name="pin" required inputMode="numeric" pattern="[0-9]{4}" maxLength={4} placeholder="4-number PIN" className="field tracking-[0.4em]" />
@@ -137,7 +137,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/portal/sta
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="font-display text-2xl font-semibold">Activity</h2>
-              <p className="text-ink-soft">Who stamped what. Nothing here is sent to your staff.</p>
+              <p className="text-ink-soft">Who did what. Nothing here is sent to your staff.</p>
             </div>
             <nav className="flex gap-2">
               {[7, 30].map((d) => (
@@ -182,8 +182,8 @@ export default async function StaffPage({ searchParams }: PageProps<"/portal/sta
               <thead className="text-sm text-ink-soft">
                 <tr>
                   <th className="px-5 py-3 font-medium">Person</th>
-                  <th className="px-3 py-3 font-medium">Stamps given</th>
-                  <th className="px-3 py-3 font-medium">of which +1 extra</th>
+                  <th className="px-3 py-3 font-medium">Visits added</th>
+                  <th className="px-3 py-3 font-medium">of which extra purchases</th>
                   <th className="px-3 py-3 font-medium">Rewards redeemed</th>
                   <th className="px-3 py-3 font-medium">Treats sent</th>
                   <th className="px-3 py-3 font-medium">Undos</th>
@@ -210,8 +210,8 @@ export default async function StaffPage({ searchParams }: PageProps<"/portal/sta
             </table>
           </div>
           <p className="mt-2 text-sm text-ink-soft">
-            &ldquo;Blocked repeat scans&rdquo; are scans iMor refused because the card had just been stamped or hit its daily limit. To reverse a
-            wrong stamp, open the customer and tap Reverse. If something looks unusual, we&apos;ll show it here and email you (at most once a day).
+            &ldquo;Blocked repeat scans&rdquo; are scans iMor refused because the card had just been scanned or hit its daily limit. To reverse a
+            wrong visit, open the customer and tap Reverse. If something looks unusual, we&apos;ll show it here and email you (at most once a day).
           </p>
 
           {reversals.length > 0 && (
@@ -223,7 +223,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/portal/sta
                     <Link href={`/portal/customers/${u.card_id}`} className="text-violet underline underline-offset-4">
                       {u.first_name}
                     </Link>{" "}
-                    · {u.kind === "redeem" ? "reward" : "stamp"} {u.by_owner ? `reversed by you${u.reason ? `: ${u.reason}` : ""}` : `undone by ${u.who ?? "you on the till"}`} ·{" "}
+                    · {u.kind === "redeem" ? "reward" : "visit"} {u.by_owner ? `reversed by you${u.reason ? `: ${u.reason}` : ""}` : `undone by ${u.who ?? "you on the till"}`} ·{" "}
                     {new Date(u.created_at).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
                   </li>
                 ))}

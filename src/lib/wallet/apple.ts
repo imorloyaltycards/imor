@@ -196,7 +196,7 @@ export async function buildPkpass(b: Business, c: Card & { apple_auth_token: str
     { key: "news", label: `From ${b.name}`, value: c.message || "Thanks for visiting!", changeMessage: "%@" },
     { key: "code", label: "Card number", value: c.code },
     { key: "link", label: "Your card online", value: `${appUrl()}/c/${c.id}` },
-    { key: "help", label: "Lost your phone?", value: "Add your email on your card page and we can move your stamps to a new phone." },
+    { key: "help", label: "Lost your phone?", value: `Add your email on your card page and we can move your ${r.mode === "points" ? "points" : "stamps"} to a new phone.` },
   );
   pass.backFields.push({ key: "imor", label: "Powered by iMor", value: "Digital loyalty cards · imor.co.uk" });
   pass.setBarcodes({ message: `IMOR:${c.code}`, format: "PKBarcodeFormatQR", messageEncoding: "iso-8859-1", altText: `${c.code} · Powered by iMor` });

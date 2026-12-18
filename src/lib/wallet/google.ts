@@ -111,7 +111,7 @@ export function loyaltyObject(b: Business, c: Card, treats: Reward[] = []) {
       {
         id: "reward",
         header: "Your reward",
-        body: r.mode === "stamps" ? `${b.reward_text} after ${r.stamps_required} visits` : `${b.reward_text} at ${r.points_required} points`,
+        body: r.mode === "stamps" ? `${b.reward_text} after ${r.stamps_required} stamps` : `${b.reward_text} at ${r.points_required} points`,
       },
       { id: "imor", header: "Powered by iMor", body: "Digital loyalty cards · imor.co.uk" },
     ],

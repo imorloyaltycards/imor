@@ -63,15 +63,21 @@ export { isOverdue } from "./absence";
 
 export type Offer = { kind: "none" } | { kind: "bonus" } | { kind: "item"; text: string };
 
-export function offerLabel(o: Offer) {
-  return o.kind === "bonus" ? "+1 bonus stamp" : o.kind === "item" ? o.text : null;
+/** "+1 bonus stamp" on stamp cards, "+10 bonus points" on points cards (one extra visit's worth). */
+export function bonusLabel(b: { mode: string; points_per_visit: number; stamps_per_visit?: number }) {
+  const spv = Math.max(1, b.stamps_per_visit ?? 1);
+  return b.mode === "points" ? `+${Math.max(1, b.points_per_visit)} bonus points` : spv > 1 ? `+${spv} bonus stamps` : "+1 bonus stamp";
+}
+
+export function offerLabel(o: Offer, b: { mode: string; points_per_visit: number; stamps_per_visit?: number }) {
+  return o.kind === "bonus" ? bonusLabel(b) : o.kind === "item" ? o.text : null;
 }
 
 const personalise = (text: string, name: string) => text.replaceAll("{name}", name).trim();
 
 export async function sendWinback(b: Business, cardIds: string[], message: string, offer: Offer, days: number) {
   const ids = [...new Set(cardIds)].slice(0, 2000);
-  const label = offerLabel(offer);
+  const label = offerLabel(offer, b);
 
   const { campaignId, sent, skipped } = await tx(async (t) => {
     const eligible = await t<Card>(

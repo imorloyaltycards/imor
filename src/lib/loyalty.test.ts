@@ -39,6 +39,25 @@ describe("applyRuleChange never removes progress", () => {
     const r = applyRuleChange({ ...zero, points: 41 }, pts, stamps10);
     expect(r.stamps).toBe(5);
   });
+  it("stamps per purchase: 2 stamps a visit", () => {
+    const r = addVisit({ ...zero, stamps: 9 }, { ...stamps10, stamps_per_visit: 2 });
+    expect(r).toEqual({ stamps: 1, points: 0, rewards_available: 1 });
+  });
+  it("stamps (2 a visit) -> points rounds up, never loses a part-visit", () => {
+    const from = { ...stamps10, stamps_per_visit: 2 };
+    const r = applyRuleChange({ ...zero, stamps: 3 }, from, { ...from, mode: "points", points_per_visit: 10, points_required: 100 });
+    expect(r.points).toBe(15);
+  });
+  it("stamps -> points that reaches the goal unlocks a reward and keeps the rest", () => {
+    const r = applyRuleChange({ stamps: 9, points: 0, rewards_available: 1 }, stamps10, { ...stamps10, mode: "points", points_per_visit: 10, points_required: 50 });
+    expect(r).toEqual({ stamps: 0, points: 40, rewards_available: 2 });
+  });
+  it("round trip never loses progress", () => {
+    const pts: Rules = { ...stamps10, mode: "points", points_per_visit: 10, points_required: 100 };
+    const there = applyRuleChange({ ...zero, stamps: 6 }, stamps10, pts);
+    const back = applyRuleChange(there, pts, stamps10);
+    expect(back.stamps).toBe(6);
+  });
 });
 
 describe("daily limit", () => {

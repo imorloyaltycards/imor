@@ -1,3 +1,4 @@
+import { termsFor } from "@/lib/terms";
 import { hasFeature } from "@/lib/plan";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -47,6 +48,8 @@ export default async function CustomerPage({ params }: PageProps<"/portal/custom
     kind: string;
     note: string | null;
     stamps_delta: number;
+    points_delta: number;
+    rewards_delta: number;
     undone: boolean;
     by_owner: boolean;
     reason: string | null;
@@ -54,7 +57,7 @@ export default async function CustomerPage({ params }: PageProps<"/portal/custom
     created_at: string;
     reversible: boolean;
   }>(
-    `select e.id, e.kind, e.note, e.stamps_delta, e.undone, e.by_owner, e.reason, s.name as staff_name, e.created_at,
+    `select e.id, e.kind, e.note, e.stamps_delta, e.points_delta, e.rewards_delta, e.undone, e.by_owner, e.reason, s.name as staff_name, e.created_at,
             (e.kind in ('stamp','redeem') and not e.undone and coalesce(e.note,'') <> 'welcome bonus'
               and e.created_at > now() - interval '30 days') as reversible
        from events e left join staff s on s.id = e.staff_id
@@ -76,11 +79,17 @@ export default async function CustomerPage({ params }: PageProps<"/portal/custom
   const tiles = [
     { label: "Total visits", value: String(c.total_visits) },
     { label: "Last visit", value: ago(daysAway) },
-    { label: b.mode === "stamps" ? "Current stamps" : "Points", value: b.mode === "stamps" ? `${c.stamps} / ${b.stamps_required}` : String(c.points) },
+    { label: b.mode === "stamps" ? "Stamps collected" : "Points collected", value: b.mode === "stamps" ? `${c.stamps} / ${b.stamps_required}` : `${c.points} / ${b.points_required}` },
     { label: "Rewards redeemed", value: String(c.rewards_redeemed + (extra?.treats_used ?? 0)) },
   ];
   const when = (d: string) =>
     new Date(d).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const t = termsFor(b);
+  // Units this event added, counting any that rolled over into a reward.
+  const earned = (h: (typeof history)[number]) =>
+    b.mode === "points"
+      ? h.points_delta + h.rewards_delta * b.points_required
+      : h.stamps_delta + h.rewards_delta * b.stamps_required;
   const what = (h: (typeof history)[number]) =>
     h.kind === "join"
       ? "Joined"
@@ -93,12 +102,10 @@ export default async function CustomerPage({ params }: PageProps<"/portal/custom
               ? `Reversed by owner: ${h.reason}`
               : "Undone on the till"
             : h.note === "welcome bonus"
-              ? `Welcome stamp${h.stamps_delta === 1 ? "" : "s"}`
+              ? `Free ${t.units} for joining${earned(h) ? ` (+${earned(h)})` : ""}`
               : h.note === "extra stamp"
-                ? "+1 extra stamp (same visit)"
-                : h.stamps_delta > 1
-                  ? `Visit (+${h.stamps_delta} stamps)`
-                  : "Visit";
+                ? `Extra purchase (+${earned(h)} ${t.units})`
+                : `Visit (+${earned(h)} ${earned(h) === 1 ? t.unit : t.units})`;
 
   return (
     <div className="max-w-2xl">
@@ -227,7 +234,7 @@ export default async function CustomerPage({ params }: PageProps<"/portal/custom
                 <details className="text-sm">
                   <summary className="cursor-pointer list-none text-ink-soft underline underline-offset-4">Reverse</summary>
                   <form action={ownerReverseAction.bind(null, h.id, c.id)} className="mt-2 flex gap-2">
-                    <input name="reason" placeholder="Why? e.g. stamped twice by mistake" maxLength={200} className="field py-2 text-sm" />
+                    <input name="reason" placeholder="Why? e.g. scanned twice by mistake" maxLength={200} className="field py-2 text-sm" />
                     <button className="btn-ghost whitespace-nowrap py-2 text-sm">Reverse it</button>
                   </form>
                 </details>
@@ -235,7 +242,7 @@ export default async function CustomerPage({ params }: PageProps<"/portal/custom
             </div>
           ))}
         </div>
-        <p className="mt-2 text-sm text-ink-soft">You can reverse a stamp or reward from the last 30 days. It stays on record with your reason.</p>
+        <p className="mt-2 text-sm text-ink-soft">You can reverse a visit or reward from the last 30 days. It stays on record with your reason.</p>
       </section>
     </div>
   );

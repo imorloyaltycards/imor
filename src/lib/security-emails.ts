@@ -49,12 +49,13 @@ const imorLogo = (appUrl: string, width: number) =>
 /** Customer "Protect my stamps" / card recovery code. Business-branded, powered by iMor. Code first, nothing else in the way. */
 export function cardCodeEmail(o: {
   appUrl: string;
-  business: { name: string; logo_url: string | null; brand_color: string };
+  business: { name: string; logo_url: string | null; brand_color: string; mode?: string };
   firstName?: string | null;
   code: string;
   minutes: number;
 }) {
   const name = o.business.name;
+  const units = o.business.mode === "points" ? "points" : "stamps";
   const color = /^#[0-9a-f]{6}$/i.test(o.business.brand_color)
     ? o.business.brand_color
     : "#6927D5";
@@ -66,7 +67,7 @@ export function cardCodeEmail(o: {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F3EDFC;border-radius:10px;margin:0 0 14px;"><tr><td align="center" style="padding:14px 8px;">
 <p style="font-family:Arial,Helvetica,sans-serif;font-size:34px;font-weight:700;letter-spacing:6px;color:#6927D5;margin:0;line-height:40px;">${esc(o.code)}</p>
 </td></tr></table>
-<p style="${P}text-align:center;">Enter it on your card page to protect your stamps. It expires in ${o.minutes} minutes.</p>
+<p style="${P}text-align:center;">Enter it on your card page to protect your ${units}. It expires in ${o.minutes} minutes.</p>
 <p style="font-size:13px;line-height:19px;margin:0 0 8px;color:#6B6474;text-align:center;">Didn't ask for this? Ignore this email.</p>`;
   return {
     subject: `Your ${name} card security code`,
@@ -76,7 +77,7 @@ export function cardCodeEmail(o: {
       body,
       poweredBy(o.appUrl),
     ),
-    text: `Your ${name} security code: ${o.code}\n\nEnter it on your card page to protect your stamps. It expires in ${o.minutes} minutes.\n\nDidn't ask for this? Ignore this email.\n\n${name} · powered by iMor`,
+    text: `Your ${name} security code: ${o.code}\n\nEnter it on your card page to protect your ${units}. It expires in ${o.minutes} minutes.\n\nDidn't ask for this? Ignore this email.\n\n${name} · powered by iMor`,
   };
 }
 

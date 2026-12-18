@@ -25,6 +25,7 @@ type Init = CardLook & {
   stamp_gap_minutes: number;
   welcome_stamps: number;
   welcome_points: number;
+  stamps_per_visit: number;
 };
 
 const FREQUENCIES: {
@@ -392,51 +393,55 @@ export function CardEditor({
             />
           </div>
           {v.mode === "stamps" ? (
-            <div className="sm:col-span-2">
-              <span className="label">Visits needed</span>
-              <div className="flex items-center gap-4">
-                <button
-                  type="button"
-                  className="btn-ghost h-14 w-14 p-0 text-2xl"
-                  onClick={() =>
-                    set("stamps_required", Math.max(2, v.stamps_required - 1))
-                  }
-                >
-                  −
-                </button>
-                <span className="w-12 text-center font-display text-4xl font-semibold">
-                  {v.stamps_required}
-                </span>
-                <button
-                  type="button"
-                  className="btn-ghost h-14 w-14 p-0 text-2xl"
-                  onClick={() =>
-                    set("stamps_required", Math.min(20, v.stamps_required + 1))
-                  }
-                >
-                  +
-                </button>
-              </div>
-            </div>
+            <>
+              <Stepper
+                label="Stamps per purchase"
+                value={v.stamps_per_visit}
+                min={1}
+                max={5}
+                onChange={(n) => set("stamps_per_visit", n)}
+              />
+              <Stepper
+                label="Stamps needed for reward"
+                value={v.stamps_required}
+                min={2}
+                max={30}
+                onChange={(n) => set("stamps_required", n)}
+              />
+            </>
           ) : (
             <>
               <label>
-                <span className="label">Points per visit</span>
+                <span className="label">Points per purchase</span>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={1}
+                  max={1000}
                   value={v.points_per_visit}
-                  onChange={(e) => set("points_per_visit", +e.target.value)}
+                  onChange={(e) =>
+                    set(
+                      "points_per_visit",
+                      Math.max(1, Math.floor(+e.target.value || 1)),
+                    )
+                  }
                   className="field"
                 />
               </label>
               <label>
-                <span className="label">Points for the reward</span>
+                <span className="label">Points needed for reward</span>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={1}
+                  max={100000}
                   value={v.points_required}
-                  onChange={(e) => set("points_required", +e.target.value)}
+                  onChange={(e) =>
+                    set(
+                      "points_required",
+                      Math.max(1, Math.floor(+e.target.value || 1)),
+                    )
+                  }
                   className="field"
                 />
               </label>
@@ -457,7 +462,7 @@ export function CardEditor({
                 <span className="label">
                   {v.mode === "stamps"
                     ? "Free stamps for joining"
-                    : "Head start for new customers"}
+                    : "Free points for joining"}
                 </span>
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="flex gap-2">
@@ -619,6 +624,7 @@ export function CardEditor({
           "reward_text",
           "mode",
           "stamps_required",
+          "stamps_per_visit",
           "points_per_visit",
           "points_required",
           "welcome_stamps",
@@ -645,6 +651,55 @@ export function CardEditor({
             points={Math.round(v.points_required * 0.3)}
           />
           {state.error && <p className="text-center text-bad">{state.error}</p>}
+          {state.confirm && v.mode !== initial.mode && (
+            <div
+              role="alertdialog"
+              aria-labelledby="convert-title"
+              className="w-full max-w-[380px] rounded-2xl border-2 border-violet bg-[#f3edfc] p-4"
+            >
+              <p id="convert-title" className="font-semibold">
+                Switch {state.confirm.cards} customer card
+                {state.confirm.cards === 1 ? "" : "s"} to {v.mode}?
+              </p>
+              {state.confirm.to && (
+                <p className="mt-1 text-sm text-ink-soft">
+                  {state.confirm.to}. Nobody loses anything.
+                </p>
+              )}
+              <ul className="mt-3 flex flex-col gap-1.5 text-sm">
+                {state.confirm.samples.map((x) => (
+                  <li key={x.name + x.before}>
+                    <span className="font-semibold">{x.name}:</span> {x.before}{" "}
+                    → <span className="font-semibold">{x.after}</span>
+                  </li>
+                ))}
+              </ul>
+              {state.confirm.unlocks > 0 && (
+                <p className="mt-2 text-sm font-medium">
+                  🎁 {state.confirm.unlocks} reward
+                  {state.confirm.unlocks === 1 ? "" : "s"} will unlock straight
+                  away.
+                </p>
+              )}
+              <div className="mt-4 flex gap-2">
+                <button
+                  name="confirm_convert"
+                  value="1"
+                  disabled={pending}
+                  className="btn-primary flex-1 py-3"
+                >
+                  Convert and save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => set("mode", initial.mode)}
+                  className="btn-ghost flex-1 py-3"
+                >
+                  Keep {initial.mode}
+                </button>
+              </div>
+            </div>
+          )}
           {state.ok && (
             <p className="text-center font-medium text-good">✓ {state.ok}</p>
           )}
@@ -665,5 +720,50 @@ export function CardEditor({
         </div>
       </aside>
     </form>
+  );
+}
+
+/** Big − / + buttons: easy on a tablet behind the counter. */
+function Stepper({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onChange: (n: number) => void;
+}) {
+  return (
+    <div>
+      <span className="label">{label}</span>
+      <div className="flex items-center gap-4">
+        <button
+          type="button"
+          aria-label={`Fewer: ${label}`}
+          className="btn-ghost h-14 w-14 p-0 text-2xl"
+          onClick={() => onChange(Math.max(min, value - 1))}
+        >
+          −
+        </button>
+        <span
+          className="w-12 text-center font-display text-4xl font-semibold"
+          aria-live="polite"
+        >
+          {value}
+        </span>
+        <button
+          type="button"
+          aria-label={`More: ${label}`}
+          className="btn-ghost h-14 w-14 p-0 text-2xl"
+          onClick={() => onChange(Math.min(max, value + 1))}
+        >
+          +
+        </button>
+      </div>
+    </div>
   );
 }

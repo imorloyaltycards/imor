@@ -30,6 +30,7 @@ export type Business = {
   stamp_gap_minutes: number;
   welcome_stamps: number;
   welcome_points: number;
+  stamps_per_visit: number;
   rewards_settings: unknown;
   name_style: unknown;
   stamp_icon: string | null;
@@ -87,6 +88,7 @@ export type Card = {
 export const rulesOf = (b: Business): Rules => ({
   mode: b.mode,
   stamps_required: b.stamps_required,
+  stamps_per_visit: b.stamps_per_visit ?? 1,
   points_per_visit: b.points_per_visit,
   points_required: b.points_required,
   max_stamps_per_day: b.max_stamps_per_day,
@@ -167,16 +169,19 @@ export async function createCard(
     );
     await t(`insert into events (business_id, card_id, kind) values ($1, $2, 'join')`, [b.id, c.id]);
     const headStart = b.mode === "points" ? (b.welcome_points ?? 0) : 0;
-    if (b.mode === "stamps" && b.welcome_stamps > 0) {
+    if (b.mode === "stamps" && b.welcome_stamps > 0 && b.stamps_required > 1) {
+      // Free stamps for joining: exactly that many stamps (whatever "stamps per purchase" is).
       let p = progressOf(c);
-      for (let i = 0; i < b.welcome_stamps; i++) p = addVisit(p, rulesOf(b));
+      // Never a full card on joining: at most one short of the reward.
+      const free = Math.min(b.welcome_stamps, Math.max(0, b.stamps_required - 1));
+      p = addVisit(p, { ...rulesOf(b), stamps_per_visit: free });
       const [u] = await t<Card>(
         `update cards set stamps=$2, points=$3, rewards_available=$4 where id=$1 returning *`,
         [c.id, p.stamps, p.points, p.rewards_available],
       );
       await t(
         `insert into events (business_id, card_id, kind, stamps_delta, note) values ($1,$2,'stamp',$3,'welcome bonus')`,
-        [b.id, c.id, b.welcome_stamps],
+        [b.id, c.id, p.stamps],
       );
       return u;
     }
@@ -184,7 +189,7 @@ export async function createCard(
       // Points cards: a head start in points (not counted as visits).
       const pts = Math.min(headStart, Math.max(0, b.points_required - 1));
       const [u] = await t<Card>(`update cards set points=$2 where id=$1 returning *`, [c.id, pts]);
-      await t(`insert into events (business_id, card_id, kind, stamps_delta, note) values ($1,$2,'stamp',0,'welcome bonus')`, [b.id, c.id]);
+      await t(`insert into events (business_id, card_id, kind, points_delta, note) values ($1,$2,'stamp',$3,'welcome bonus')`, [b.id, c.id, pts]);
       return u;
     }
     return c;
@@ -403,13 +408,42 @@ export async function undo(b: Business, eventId: string, by: { staffId: string |
 // ---------- Owner actions ----------
 
 /** Change the rules and re-apply everyone's progress without taking anything away. */
+/** What a rule change would do to existing cards, without changing anything (shown to the owner first). */
+export async function previewRuleChange(b: Business, next: Rules) {
+  const from = rulesOf(b);
+  const cards = await q<Card>("select * from cards where business_id = $1 order by last_visit_at desc nulls last, created_at desc", [b.id]);
+  const label = (p: Progress, r: Rules) =>
+    (r.mode === "stamps" ? `${p.stamps} of ${r.stamps_required} stamps` : `${p.points} of ${r.points_required} points`) +
+    (p.rewards_available ? ` + ${p.rewards_available} reward${p.rewards_available === 1 ? "" : "s"} ready` : "");
+  let affected = 0;
+  let unlocks = 0;
+  const samples: { name: string; before: string; after: string }[] = [];
+  for (const c of cards) {
+    const before = progressOf(c);
+    if (before.stamps === 0 && before.points === 0 && before.rewards_available === 0) continue;
+    affected++;
+    const after = applyRuleChange(before, from, next);
+    unlocks += after.rewards_available - before.rewards_available;
+    if (samples.length < 3) samples.push({ name: c.first_name, before: label(before, from), after: label(after, next) });
+  }
+  const rate =
+    from.mode === "stamps" && next.mode === "points"
+      ? (from.stamps_per_visit ?? 1) > 1
+        ? `Every ${from.stamps_per_visit} stamps become ${next.points_per_visit} points (rounded up)`
+        : `Each stamp becomes ${next.points_per_visit} points`
+      : from.mode === "points" && next.mode === "stamps"
+        ? `Every ${from.points_per_visit} points become ${next.stamps_per_visit ?? 1} stamp${(next.stamps_per_visit ?? 1) === 1 ? "" : "s"} (rounded up)`
+        : "";
+  return { cards: affected, unlocks, samples, from: from.mode, to: rate };
+}
+
 export async function changeRules(b: Business, next: Rules) {
   const from = rulesOf(b);
   const changed: Card[] = [];
   await tx(async (t) => {
     await t(
-      `update businesses set mode=$2, stamps_required=$3, points_per_visit=$4, points_required=$5, max_stamps_per_day=$6, stamp_gap_minutes=$7 where id=$1`,
-      [b.id, next.mode, next.stamps_required, next.points_per_visit, next.points_required, next.max_stamps_per_day, next.stamp_gap_minutes],
+      `update businesses set mode=$2, stamps_required=$3, points_per_visit=$4, points_required=$5, max_stamps_per_day=$6, stamp_gap_minutes=$7, stamps_per_visit=$8 where id=$1`,
+      [b.id, next.mode, next.stamps_required, next.points_per_visit, next.points_required, next.max_stamps_per_day, next.stamp_gap_minutes, next.stamps_per_visit ?? 1],
     );
     const cards = await t<Card>("select * from cards where business_id = $1 for update", [b.id]);
     for (const c of cards) {

@@ -7,7 +7,7 @@ import { one, q } from "@/lib/db";
 import { checkSecret, hashSecret } from "@/lib/crypto";
 import { clearOwner, setOwnerSession } from "@/lib/session";
 import { requireBusiness, requireOwner } from "@/lib/owner";
-import { changeRules, getBusiness, uniqueSlug } from "@/lib/store";
+import { changeRules, getBusiness, previewRuleChange, rulesOf, uniqueSlug } from "@/lib/store";
 import { KINDS, THEMES, type Kind } from "@/lib/presets";
 import { onBusinessChanged, onCardChanged } from "@/lib/wallet";
 
@@ -122,11 +122,35 @@ const int = (
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 };
 
+export type ConversionPreview = {
+  cards: number;
+  unlocks: number;
+  samples: { name: string; before: string; after: string }[];
+  from: string;
+  to: string;
+};
+export type SaveCardState = FormState & { confirm?: ConversionPreview };
+
 export async function saveCard(
-  _p: FormState,
+  _p: SaveCardState,
   fd: FormData,
-): Promise<FormState> {
+): Promise<SaveCardState> {
   const b = await requireBusiness();
+
+  // Switching stamps <-> points on a card people already use: show what happens and ask first.
+  const wantMode = fd.get("mode") === "points" ? "points" : "stamps";
+  if (wantMode !== b.mode && fd.get("confirm_convert") !== "1") {
+    const nextRules = {
+      ...rulesOf(b),
+      mode: wantMode as "stamps" | "points",
+      stamps_required: int(fd.get("stamps_required"), 2, 50, b.stamps_required),
+      stamps_per_visit: int(fd.get("stamps_per_visit"), 1, 10, b.stamps_per_visit ?? 1),
+      points_per_visit: int(fd.get("points_per_visit"), 1, 1000, b.points_per_visit),
+      points_required: int(fd.get("points_required"), 1, 100000, b.points_required),
+    };
+    const preview = await previewRuleChange(b, nextRules);
+    if (preview.cards > 0) return { confirm: preview };
+  }
 
   const name =
     String(fd.get("name") ?? "")
@@ -197,6 +221,7 @@ export async function saveCard(
   const next = {
     mode: mode as "stamps" | "points",
     stamps_required: int(fd.get("stamps_required"), 2, 50, b.stamps_required),
+    stamps_per_visit: int(fd.get("stamps_per_visit"), 1, 10, b.stamps_per_visit ?? 1),
     points_per_visit: int(
       fd.get("points_per_visit"),
       1,
@@ -230,7 +255,7 @@ export async function saveCard(
   return {
     ok:
       moved > 0
-        ? `Saved. ${moved} customer cards updated, nobody lost any stamps.`
+        ? `Saved. ${moved} customer cards updated, nobody lost anything.`
         : "Saved.",
   };
 }

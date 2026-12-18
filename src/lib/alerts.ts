@@ -21,11 +21,11 @@ export const LIMITS = {
 };
 
 export const ALERT_LABEL: Record<string, string> = {
-  card_burst: "Lots of stamps on one card",
+  card_burst: "Lots of visits on one card",
   blocked_repeat: "Repeated scans that were blocked",
   staff_rapid: "Very fast stamping",
   undo_many: "Lots of undos",
-  extras_high: "Lots of +1 extra stamps",
+  extras_high: "Lots of extra purchases added",
   referral_many: "Lots of joins through one invite link",
   phone_duplicate: "Same mobile number on two cards",
 };
@@ -41,10 +41,11 @@ export type Alert = {
   dismissed_at: string | null;
 };
 
-const STAMP = "kind = 'stamp' and not undone and coalesce(note, '') <> 'welcome bonus'";
+const STAMP_SQL = "kind = 'stamp' and not undone and coalesce(note, '') <> 'welcome bonus'";
 
 export async function checkSuspicious(b: Business, at: { cardId: string | null; staffId: string | null }) {
   if (!hasFeature(b, "staff_insights")) return;
+  const u = b.mode === "points" ? "points" : "stamps";
   try {
     const r = await one<{
       day: string;
@@ -63,38 +64,38 @@ export async function checkSuspicious(b: Business, at: { cardId: string | null; 
               to_char(now() at time zone 'Europe/London', 'YYYY-MM-DD"T"HH24') as hour,
               to_char(now() at time zone 'Europe/London', 'IYYY-IW') as week,
               (select first_name from cards where id = $2) as card_name,
-              (select count(*)::int from events where card_id = $2 and ${STAMP} and created_at > now() - interval '24 hours') as card_stamps,
+              (select count(*)::int from events where card_id = $2 and ${STAMP_SQL} and created_at > now() - interval '24 hours') as card_stamps,
               (select count(*)::int from metrics where card_id = $2 and kind = 'scan_failed' and detail in ('too_soon', 'already_today')
                   and (created_at at time zone 'Europe/London')::date = (now() at time zone 'Europe/London')::date) as card_blocked,
               (select name from staff where id = $3) as staff_name,
-              (select count(*)::int from events where business_id = $1 and staff_id = $3 and ${STAMP} and created_at > now() - interval '5 minutes') as staff_5min,
+              (select count(*)::int from events where business_id = $1 and staff_id = $3 and ${STAMP_SQL} and created_at > now() - interval '5 minutes') as staff_5min,
               (select count(*)::int from events where business_id = $1 and staff_id = $3 and kind = 'undo' and created_at > now() - interval '24 hours') as staff_undos,
-              (select count(*)::int from events where business_id = $1 and staff_id = $3 and ${STAMP} and created_at > now() - interval '7 days') as staff_week,
-              (select count(*)::int from events where business_id = $1 and staff_id = $3 and ${STAMP} and note = 'extra stamp' and created_at > now() - interval '7 days') as staff_extras`,
+              (select count(*)::int from events where business_id = $1 and staff_id = $3 and ${STAMP_SQL} and created_at > now() - interval '7 days') as staff_week,
+              (select count(*)::int from events where business_id = $1 and staff_id = $3 and ${STAMP_SQL} and note = 'extra stamp' and created_at > now() - interval '7 days') as staff_extras`,
       [b.id, at.cardId, at.staffId],
     );
     if (!r) return;
     const flags: { kind: string; key: string; detail: string; staff?: boolean; card?: boolean }[] = [];
     const who = r.staff_name ?? "Someone";
     if (at.cardId && r.card_stamps >= LIMITS.cardStamps24h)
-      flags.push({ kind: "card_burst", key: `card_burst:${at.cardId}:${r.day}`, detail: `${r.card_name}'s card got ${r.card_stamps} stamps in 24 hours.`, card: true, staff: true });
+      flags.push({ kind: "card_burst", key: `card_burst:${at.cardId}:${r.day}`, detail: `${r.card_name}'s card got ${u} ${r.card_stamps} times in 24 hours.`, card: true, staff: true });
     if (at.cardId && r.card_blocked >= LIMITS.blockedScansToday)
       flags.push({
         kind: "blocked_repeat",
         key: `blocked_repeat:${at.cardId}:${r.day}`,
-        detail: `${r.card_name}'s card was scanned ${r.card_blocked} times today when it couldn't get a stamp (too soon or daily limit).`,
+        detail: `${r.card_name}'s card was scanned ${r.card_blocked} times today when it couldn't get ${u} (too soon or daily limit).`,
         card: true,
         staff: true,
       });
     if (at.staffId && r.staff_5min >= LIMITS.staffStamps5min)
-      flags.push({ kind: "staff_rapid", key: `staff_rapid:${at.staffId}:${r.hour}`, detail: `${who} gave ${r.staff_5min} stamps in 5 minutes.`, staff: true });
+      flags.push({ kind: "staff_rapid", key: `staff_rapid:${at.staffId}:${r.hour}`, detail: `${who} gave ${u} ${r.staff_5min} times in 5 minutes.`, staff: true });
     if (at.staffId && r.staff_undos >= LIMITS.staffUndos24h)
-      flags.push({ kind: "undo_many", key: `undo_many:${at.staffId}:${r.day}`, detail: `${who} undid ${r.staff_undos} stamps or rewards in 24 hours.`, staff: true });
+      flags.push({ kind: "undo_many", key: `undo_many:${at.staffId}:${r.day}`, detail: `${who} undid ${r.staff_undos} ${u} or rewards in 24 hours.`, staff: true });
     if (at.staffId && r.staff_extras >= LIMITS.extrasWeek && r.staff_extras >= r.staff_week * LIMITS.extrasShare)
       flags.push({
         kind: "extras_high",
         key: `extras_high:${at.staffId}:${r.week}`,
-        detail: `${who} gave ${r.staff_extras} "+1 extra" stamps out of ${r.staff_week} this week.`,
+        detail: `${who} added ${r.staff_extras} extra purchases out of ${r.staff_week} visits this week.`,
         staff: true,
       });
     const fresh: string[] = [];
@@ -132,7 +133,7 @@ async function emailOwner(b: Business, details: string[]) {
       ...details.map((d) => `- ${d}`),
       ``,
       `It may be nothing (a busy rush, or a mis-tap), but it's worth a quick look.`,
-      `See it and reverse any wrong stamps here: ${appUrl()}/portal/staff`,
+      `See it and reverse anything wrong here: ${appUrl()}/portal/staff`,
       ``,
       `iMor`,
     ].join("\n"),

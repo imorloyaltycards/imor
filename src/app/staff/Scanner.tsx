@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { termsFor, type Terms } from "@/lib/terms";
 import { extraStampAction, giveTreatAction, redeemAction, sendTreatAction, scanAction, undoAction, type ScanView, type StaffCardView } from "./actions";
 
 /**
  * The staff screen. One job: point the camera at the customer's card.
- * The stamp is added the moment the code is read: no extra tap.
+ * The stamp (or points) is added the moment the code is read: no extra tap.
  * Then: big name (to check it's their card), progress, Undo, "+1" for extra purchases, and Give reward if one is ready.
  */
 
@@ -14,6 +15,8 @@ type Props = {
   mode: "stamps" | "points";
   stampsRequired: number;
   pointsRequired: number;
+  pointsPerVisit: number;
+  stampsPerVisit?: number;
   rewardText: string;
   accent: string;
   maxPerDay: number;
@@ -30,7 +33,7 @@ type Sheet =
 
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-function errorText(r: Extract<ScanView, { ok: false }>, fallbackMax: number): { title: string; body: string } {
+function errorText(r: Extract<ScanView, { ok: false }>, fallbackMax: number, t: Terms): { title: string; body: string } {
   const maxPerDay = r.maxPerDay ?? fallbackMax;
   switch (r.error) {
     case "not_found":
@@ -39,12 +42,12 @@ function errorText(r: Extract<ScanView, { ok: false }>, fallbackMax: number): { 
       return { title: "Code expired", body: "Ask them to open their card again. Screenshots don't work." };
     case "already_today":
       return maxPerDay === 1
-        ? { title: "Already stamped today", body: "One stamp per day." }
-        : { title: "Daily limit reached", body: `Up to ${maxPerDay} stamps a day.` };
+        ? { title: "Already scanned today", body: t.mode === "stamps" ? "One stamp per day." : "Points once per day." }
+        : { title: "Daily limit reached", body: `Up to ${maxPerDay} visits a day.` };
     case "too_soon":
-      return { title: "Stamped a moment ago", body: `Next scan in ${r.minutesLeft ?? 1} min. Bought more? Tap +1.` };
+      return { title: "Scanned a moment ago", body: `Next scan in ${r.minutesLeft ?? 1} min. Bought more? Tap ${t.extra}.` };
     case "no_recent_visit":
-      return { title: "Scan their card first", body: "+1 only works straight after a scan." };
+      return { title: "Scan their card first", body: `${t.extra} only works straight after a scan.` };
     default:
       return { title: "Signed out", body: "Open your staff link and enter your PIN." };
   }
@@ -64,6 +67,10 @@ export function Scanner(p: Props) {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [sendKey, setSendKey] = useState(newKey);
   const [noticeBad, setNoticeBad] = useState(false);
+  // Use the rules that came back with the card (fresh from the server), else the ones the page loaded with.
+  const t = termsFor(
+    card?.rules ?? { mode: p.mode, stamps_required: p.stampsRequired, points_required: p.pointsRequired, points_per_visit: p.pointsPerVisit, stamps_per_visit: p.stampsPerVisit ?? 1 },
+  );
   const [typing, setTyping] = useState(false);
   const [camError, setCamError] = useState(false);
   const [pending, start] = useTransition();
@@ -89,7 +96,7 @@ export function Scanner(p: Props) {
           : r.ok && r.referral
             ? `💜 Refer a friend reward: ${r.referral}`
             : r.ok && r.bonusApplied
-              ? "🎁 Bonus stamp added (their \"we miss you\" offer)"
+              ? `🎁 Bonus ${t.mode === "stamps" ? "stamp" : "points"} added (their "we miss you" offer)`
               : null,
       );
       setNoticeBad(false);
@@ -178,7 +185,7 @@ export function Scanner(p: Props) {
         setNotice(r.rewardJustEarned ? "🎁 Reward unlocked!" : null);
         setNoticeBad(false);
       } else {
-        const e = errorText(r, p.maxPerDay);
+        const e = errorText(r, p.maxPerDay, t);
         setNotice(`${e.title}. ${e.body}`);
         setNoticeBad(true);
       }
@@ -223,8 +230,7 @@ export function Scanner(p: Props) {
     });
 
   const showing = result !== null;
-  const err = result && !result.ok ? errorText(result, p.maxPerDay) : null;
-  const unit = p.mode === "stamps" ? "stamp" : "visit";
+  const err = result && !result.ok ? errorText(result, p.maxPerDay, t) : null;
   const canExtra = card && (result?.ok || (result?.ok === false && result.error === "too_soon"));
 
   return (
@@ -274,7 +280,7 @@ export function Scanner(p: Props) {
             ) : (
               <>
                 <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-good text-3xl text-white">✓</div>
-                <div className="mt-3 text-2xl font-semibold">{added > 1 ? `${added} ${unit}s added` : `${unit === "stamp" ? "Stamp" : "Visit"} added`}</div>
+                <div className="mt-3 text-2xl font-semibold">{t.added(added)}</div>
               </>
             )}
           </div>
@@ -287,7 +293,7 @@ export function Scanner(p: Props) {
                 {card.visits} {card.visits === 1 ? "visit" : "visits"} · since {card.memberSince}
               </div>
               <div className="mt-4 text-2xl font-semibold">
-                {p.mode === "stamps" ? `${card.stamps} of ${p.stampsRequired}` : `${card.points} / ${p.pointsRequired} pts`}
+                {t.progress(card.stamps, card.points)}
               </div>
               {card.treats.map((t) => (
                 <button
@@ -324,7 +330,7 @@ export function Scanner(p: Props) {
             <>
               {canExtra && (
                 <button onClick={doExtra} disabled={pending} className="btn-ghost mt-4 w-full py-4 text-xl">
-                  +1 {unit} <span className="ml-1 text-base font-normal text-ink-soft">bought more</span>
+                  {t.extra} <span className="ml-1 text-base font-normal text-ink-soft">bought more</span>
                 </button>
               )}
               {card && p.treats.canSend && (

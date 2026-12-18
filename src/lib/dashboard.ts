@@ -375,7 +375,7 @@ export async function monthlyReport(b: Business, ownerName: string, dashboardUrl
     `Loyalty visits: ${cur.visits}${vs(cur.visits, prev.visits)}`,
     `New customers: ${cur.new_customers}${vs(cur.new_customers, prev.new_customers)}`,
     `Returning customers: ${cur.returning}${vs(cur.returning, prev.returning)}`,
-    `Rewards redeemed: ${rewards}${rewards ? ` (${plural(cur.stamp_rewards, "full card", "full cards")}, ${plural(cur.treats, "treat", "treats")})` : ""}`,
+    `Rewards redeemed: ${rewards}${rewards ? ` (${b.mode === "points" ? plural(cur.stamp_rewards, "points reward", "points rewards") : plural(cur.stamp_rewards, "full card", "full cards")}, ${plural(cur.treats, "treat", "treats")})` : ""}`,
     ...(cur.offer_returns ? [`Came back after a We miss you offer: ${cur.offer_returns}`] : []),
     `Customers on your loyalty card: ${cur.customers}`,
     ``,

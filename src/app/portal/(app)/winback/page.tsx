@@ -2,6 +2,7 @@ import { requireBusiness } from "@/lib/owner";
 import { KINDS, type Kind } from "@/lib/presets";
 import { campaignResults, customersByAbsence, MESSAGE_GAP_DAYS } from "@/lib/winback";
 import { WinBack } from "./WinBack";
+import { bonusLabel } from "@/lib/winback";
 
 export const metadata = { title: "We miss you" };
 
@@ -15,6 +16,7 @@ export default async function WinBackPage() {
       <p className="mt-1 text-lg text-ink-soft">See who hasn&apos;t been back, and send them a friendly hello.</p>
       <WinBack
         shop={b.name}
+        bonus={bonusLabel(b)}
         defaultDays={missDays}
         gapDays={MESSAGE_GAP_DAYS}
         customers={customers}

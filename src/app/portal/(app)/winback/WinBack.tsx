@@ -16,7 +16,7 @@ type Customer = {
 };
 type Result = { id: string; created_at: string; message: string; offer_text: string | null; sent: number; came_back: number; offers_used: number };
 
-type Props = { shop: string; defaultDays: number; gapDays: number; customers: Customer[]; results: Result[] };
+type Props = { shop: string; bonus: string; defaultDays: number; gapDays: number; customers: Customer[]; results: Result[] };
 
 const SMART = -1;
 const DURATIONS = [
@@ -41,9 +41,9 @@ const away = (d: number) => {
   return n <= 0 ? "today" : n === 1 ? "1 day" : n < 14 ? `${n} days` : n < 60 ? `${Math.round(n / 7)} weeks` : `${Math.round(n / 30)} months`;
 };
 
-function template(shop: string, kind: OfferKind, itemText: string) {
+function template(shop: string, kind: OfferKind, itemText: string, bonus: string) {
   if (kind === "none") return `Hi {name}, we miss you at ${shop}! Pop in soon, it would be lovely to see you 😊`;
-  const gift = kind === "bonus" ? "a bonus stamp" : itemText ? itemText.toLowerCase() : "a little treat";
+  const gift = kind === "bonus" ? (bonus === "+1 bonus stamp" ? "a bonus stamp" : bonus.replace(/^\+/, "")) : itemText ? itemText.toLowerCase() : "a little treat";
   return `Hi {name}, we miss you at ${shop}! Here's ${gift} on your next visit. See you soon 😊`;
 }
 
@@ -61,7 +61,7 @@ export function WinBack(p: Props) {
   const [edited, setEdited] = useState<string | null>(null);
   const [state, action, pending] = useActionState(winbackAction, {});
 
-  const message = edited ?? template(p.shop, kind, itemText);
+  const message = edited ?? template(p.shop, kind, itemText, p.bonus);
 
   const away_ = useMemo(
     () => p.customers.filter((c) => (days === SMART ? isOverdue(c) : c.days_away >= days)),
@@ -187,7 +187,7 @@ export function WinBack(p: Props) {
             <div className="mt-4 grid gap-4">
               <div className="flex gap-2">
                 <button type="button" onClick={() => { setKind("bonus"); setEdited(null); }} className={`btn flex-1 border-2 ${kind === "bonus" ? "border-violet bg-soft" : "border-line"}`}>
-                  +1 bonus stamp
+                  {p.bonus}
                 </button>
                 <button type="button" onClick={() => { setKind("item"); setEdited(null); }} className={`btn flex-1 border-2 ${kind === "item" ? "border-violet bg-soft" : "border-line"}`}>
                   Something free
@@ -232,7 +232,7 @@ export function WinBack(p: Props) {
               <div className="mt-1">{message.replaceAll("{name}", first)}</div>
               {kind !== "none" && (
                 <div className="mt-2 font-semibold text-gold">
-                  🎁 {kind === "bonus" ? "+1 bonus stamp" : itemText || "Your offer"} · {VALID.find((v) => v.days === valid)?.label}
+                  🎁 {kind === "bonus" ? p.bonus : itemText || "Your offer"} · {VALID.find((v) => v.days === valid)?.label}
                 </div>
               )}
             </div>

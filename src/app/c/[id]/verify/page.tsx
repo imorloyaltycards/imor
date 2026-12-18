@@ -33,7 +33,7 @@ export default async function VerifyPage({ params, searchParams }: PageProps<"/c
             Hi {card.first_name}! {sp.new ? `Welcome to ${b.name}.` : "We're making iMor more secure."} Verify your mobile number to protect your
             loyalty card and get your rewards back if you change phones.
           </p>
-          <p className="mt-4 rounded-2xl bg-good/10 px-4 py-3 font-medium text-good">All your stamps and rewards are safe.</p>
+          <p className="mt-4 rounded-2xl bg-good/10 px-4 py-3 font-medium text-good">All your {b.mode === "points" ? "points" : "stamps"} and rewards are safe.</p>
           {!sp.sent ? (
             <form action={sendPhoneCodeAction.bind(null, card.id)} className="mt-6">
               <button className="btn-primary w-full py-5 text-xl">Send a code to {maskedMobile(card.phone)}</button>

@@ -1,3 +1,4 @@
+import { termsFor } from "@/lib/terms";
 import { appUrl, learnAppUrl } from "@/lib/url";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
@@ -39,6 +40,7 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
   const showGoogle = !isIOS;
   const showApple = !isAndroid;
   const toGo = visitsToGo(card, b);
+  const t = termsFor(b);
   const treats = await availableRewards(card.id);
   const inviteOn = referralsOn(b) && card.total_visits >= 1;
   const invite = inviteOn ? `${appUrl()}/${b.slug}?r=${await refCodeFor(card)}` : null;
@@ -70,7 +72,7 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
           <p className="mt-2">
             Hi {card.first_name}! Verify your mobile number to protect your card and get your rewards back if you change phones.
           </p>
-          <p className="mt-3 rounded-2xl bg-good/10 px-4 py-2 font-medium text-good">All your stamps and rewards are safe.</p>
+          <p className="mt-3 rounded-2xl bg-good/10 px-4 py-2 font-medium text-good">All your {t.units} and rewards are safe.</p>
           <Link href={`/c/${card.id}/verify`} className="btn-primary mt-4 w-full py-4 text-lg">
             Verify my number
           </Link>
@@ -177,21 +179,21 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
       {/* The code staff scan */}
       <div className="mt-10">
         <LiveQr cardId={card.id} rotating={card.wallet === "google"} />
-        <p className="mt-2 text-center text-sm text-ink-soft">Show this at the counter to get your stamp</p>
+        <p className="mt-2 text-center text-sm text-ink-soft">Show this at the counter to {t.earnVerb}</p>
       </div>
 
       {/* Step 2 (after a visit or two): protect your stamps */}
       {card.total_visits >= 1 && !card.email_verified && (
         <section className="panel mt-10 w-full">
-          <h2 className="font-display text-xl font-semibold">Protect your stamps</h2>
+          <h2 className="font-display text-xl font-semibold">Protect your {t.units}</h2>
           <p className="mb-4 mt-1 text-ink-soft">
-            Add your email so you never lose your stamps if you lose or change your phone. We won&apos;t send you
+            Add your email so you never lose your {t.units} if you lose or change your phone. We won&apos;t send you
             spam.
           </p>
           <CodeForm
             action={protectAction.bind(null, card.id)}
-            doneText="Your stamps are protected."
-            cta="Protect my stamps"
+            doneText={`Your ${t.units} are protected.`}
+            cta={`Protect my ${t.units}`}
             consentLabel={`Happy to get the odd offer from ${b.name} by email (optional)`}
           />
         </section>

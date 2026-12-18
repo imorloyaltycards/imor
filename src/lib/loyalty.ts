@@ -8,6 +8,8 @@
 export type Rules = {
   mode: "stamps" | "points";
   stamps_required: number;
+  /** Stamps per qualifying purchase (default 1). */
+  stamps_per_visit?: number;
   points_per_visit: number;
   points_required: number;
   /** 0 = no daily limit. */
@@ -25,7 +27,7 @@ export type Progress = {
 /** Add one visit. Completed cards turn into an available reward straight away. */
 export function addVisit(p: Progress, r: Rules): Progress {
   if (r.mode === "stamps") {
-    const stamps = p.stamps + 1;
+    const stamps = p.stamps + Math.max(1, r.stamps_per_visit ?? 1);
     const earned = Math.floor(stamps / r.stamps_required);
     return { ...p, stamps: stamps % r.stamps_required, rewards_available: p.rewards_available + earned };
   }
@@ -38,8 +40,9 @@ export function addVisit(p: Progress, r: Rules): Progress {
  * Re-apply progress after the owner changes the rules.
  * - Lower threshold: anyone at/over it gets the reward now, the rest carries over.
  * - Higher threshold: stamps carry over unchanged.
- * - Stamps -> points: each stamp becomes points_per_visit points (owner-set rate).
- * - Points -> stamps: points convert back at the same rate, rounded UP so nobody loses.
+ * - Stamps -> points: stamps become visits (stamps / stamps_per_visit), each visit worth points_per_visit points.
+ * - Points -> stamps: points become visits (points / points_per_visit), each worth stamps_per_visit stamps.
+ * Both round UP so nobody loses anything.
  * Rewards already earned are never removed.
  */
 export function applyRuleChange(p: Progress, from: Rules, to: Rules): Progress {
@@ -47,10 +50,10 @@ export function applyRuleChange(p: Progress, from: Rules, to: Rules): Progress {
   let points = p.points;
 
   if (from.mode === "stamps" && to.mode === "points") {
-    points = points + stamps * to.points_per_visit;
+    points = points + Math.ceil((stamps * to.points_per_visit) / Math.max(1, from.stamps_per_visit ?? 1));
     stamps = 0;
   } else if (from.mode === "points" && to.mode === "stamps") {
-    stamps = stamps + Math.ceil(points / Math.max(1, from.points_per_visit));
+    stamps = stamps + Math.ceil(points / Math.max(1, from.points_per_visit)) * Math.max(1, to.stamps_per_visit ?? 1);
     points = 0;
   }
 
@@ -110,6 +113,6 @@ export function progressLabel(p: Progress, r: Rules): string {
 
 export function visitsToGo(p: Progress, r: Rules): number {
   return r.mode === "stamps"
-    ? r.stamps_required - p.stamps
+    ? Math.ceil((r.stamps_required - p.stamps) / Math.max(1, r.stamps_per_visit ?? 1))
     : Math.ceil((r.points_required - p.points) / Math.max(1, r.points_per_visit));
 }

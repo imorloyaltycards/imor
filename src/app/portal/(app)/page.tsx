@@ -88,7 +88,9 @@ export default async function Dashboard({ searchParams }: PageProps<"/portal">) 
     {
       label: "Rewards redeemed",
       value: rewards,
-      sub: rewards ? `${cur.stamp_rewards} full card${cur.stamp_rewards === 1 ? "" : "s"} · ${cur.treats} treat${cur.treats === 1 ? "" : "s"}` : "Full cards and treats",
+      sub: rewards
+        ? `${cur.stamp_rewards} ${b.mode === "points" ? "points reward" : "full card"}${cur.stamp_rewards === 1 ? "" : "s"} · ${cur.treats} treat${cur.treats === 1 ? "" : "s"}`
+        : b.mode === "points" ? "Points rewards and treats" : "Full cards and treats",
       ch: compare(rewards, prev.stamp_rewards + prev.treats, g.history),
       href: list("rewarded"),
     },
@@ -156,7 +158,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/portal">) 
               <p className="mt-3 text-sm text-ink-soft">
                 No visits recorded {PERIOD_LABEL[period].toLowerCase()}. Scan customers&apos; cards at the till with{" "}
                 <Link href="/staff" className="text-violet underline underline-offset-4">
-                  Stamp a card
+                  Scan a card
                 </Link>
                 .
               </p>
@@ -166,7 +168,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/portal">) 
 
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
           <Link href="/staff" className="btn-primary py-5 text-xl">
-            📷 Stamp a card
+            📷 Scan a card
           </Link>
           <Link href="/portal/poster" className="btn-ghost py-5 text-xl">
             🖨️ Print my QR poster
@@ -238,7 +240,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/portal">) 
               </dd>
             </div>
             <div>
-              <dt className="text-ink-soft">Staff stamping screen (bookmark it on the shop phone or tablet)</dt>
+              <dt className="text-ink-soft">Staff till screen (bookmark it on the business phone or tablet)</dt>
               <dd className="break-all font-mono">
                 {appUrl}/staff/{b.slug}
               </dd>

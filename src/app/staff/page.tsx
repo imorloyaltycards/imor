@@ -5,7 +5,7 @@ import { hasFeature } from "@/lib/plan";
 import { Scanner } from "./Scanner";
 import { staffLogout } from "./actions";
 
-export const metadata = { title: "Stamp" };
+export const metadata = { title: "Till" };
 
 export default async function StaffHome() {
   const staff = await getActiveStaff();
@@ -43,6 +43,8 @@ export default async function StaffHome() {
         mode={b.mode}
         stampsRequired={b.stamps_required}
         pointsRequired={b.points_required}
+        pointsPerVisit={b.points_per_visit}
+        stampsPerVisit={b.stamps_per_visit ?? 1}
         rewardText={b.reward_text}
         accent={b.accent_color}
         maxPerDay={b.max_stamps_per_day}

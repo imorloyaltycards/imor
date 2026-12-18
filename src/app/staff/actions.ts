@@ -5,7 +5,7 @@ import { q } from "@/lib/db";
 import { checkSecret } from "@/lib/crypto";
 import { learnAppUrl } from "@/lib/url";
 import { clearStaff, getOwner, getActiveStaff, setStaffSession } from "@/lib/session";
-import { getBusiness, getBusinessBySlug, getCard, redeem, stamp, stampExtra, undo, type Card, type ScanResult } from "@/lib/store";
+import { getBusiness, getBusinessBySlug, getCard, redeem, stamp, stampExtra, undo, type Business, type Card, type ScanResult } from "@/lib/store";
 import { hasFeature } from "@/lib/plan";
 import { availableRewards, canSendTreat, issueReward, redeemReward, rewardLine, rewardSettings } from "@/lib/rewards";
 import { notifyCustomer } from "@/lib/notify";
@@ -21,13 +21,22 @@ export type StaffCardView = {
   memberSince: string;
   /** Treats waiting to be handed over (bonus-stamp treats are added automatically instead). */
   treats: { id: string; title: string; line: string; message: string | null }[];
+  /** The card's rules right now, so the till shows the right unit even if the owner switched since the page loaded. */
+  rules: { mode: "stamps" | "points"; stamps_required: number; points_required: number; points_per_visit: number; stamps_per_visit: number };
 };
 
 export type ScanView =
   | { ok: true; card: StaffCardView; eventId: string; rewardJustEarned: boolean; bonusApplied?: string; surprise?: string; referral?: string; secondVisit?: string; birthday?: string }
   | { ok: false; error: "not_found" | "expired_code" | "already_today" | "too_soon" | "no_recent_visit" | "signed_out"; card?: StaffCardView; minutesLeft?: number; undoEventId?: string; maxPerDay?: number };
 
-const view = async (c: Card): Promise<StaffCardView> => ({
+const view = async (c: Card, b: Business): Promise<StaffCardView> => ({
+  rules: {
+    mode: b.mode === "points" ? "points" : "stamps",
+    stamps_required: b.stamps_required,
+    points_required: b.points_required,
+    points_per_visit: b.points_per_visit,
+    stamps_per_visit: b.stamps_per_visit ?? 1,
+  },
   id: c.id,
   firstName: c.first_name,
   stamps: c.stamps,
@@ -76,7 +85,7 @@ export async function scanAction(raw: string): Promise<ScanView> {
   const w = await who();
   if (!w) return { ok: false, error: "signed_out" };
   const b = (await getBusiness(w.businessId))!;
-  return toView(await stamp(b, raw, w.staffId), b.max_stamps_per_day);
+  return toView(await stamp(b, raw, w.staffId), b);
 }
 
 /** "+1": another stamp for the same purchase, e.g. coffees bought for friends. */
@@ -84,12 +93,13 @@ export async function extraStampAction(cardId: string): Promise<ScanView> {
   const w = await who();
   if (!w) return { ok: false, error: "signed_out" };
   const b = (await getBusiness(w.businessId))!;
-  return toView(await stampExtra(b, cardId, w.staffId), b.max_stamps_per_day);
+  return toView(await stampExtra(b, cardId, w.staffId), b);
 }
 
-async function toView(r: ScanResult, maxPerDay: number): Promise<ScanView> {
-  if (r.ok) return { ok: true, card: await view(r.card), eventId: r.eventId, rewardJustEarned: r.rewardJustEarned, bonusApplied: r.bonusApplied, surprise: r.surprise, referral: r.referral, secondVisit: r.secondVisit, birthday: r.birthday };
-  return { ok: false, error: r.error, card: r.card ? await view(r.card) : undefined, minutesLeft: r.minutesLeft, undoEventId: r.undoEventId, maxPerDay };
+async function toView(r: ScanResult, b: Business): Promise<ScanView> {
+  const maxPerDay = b.max_stamps_per_day;
+  if (r.ok) return { ok: true, card: await view(r.card, b), eventId: r.eventId, rewardJustEarned: r.rewardJustEarned, bonusApplied: r.bonusApplied, surprise: r.surprise, referral: r.referral, secondVisit: r.secondVisit, birthday: r.birthday };
+  return { ok: false, error: r.error, card: r.card ? await view(r.card, b) : undefined, minutesLeft: r.minutesLeft, undoEventId: r.undoEventId, maxPerDay };
 }
 
 export async function redeemAction(cardId: string) {
@@ -97,7 +107,7 @@ export async function redeemAction(cardId: string) {
   if (!w) return null;
   const b = (await getBusiness(w.businessId))!;
   const r = await redeem(b, cardId, w.staffId);
-  return r ? { card: await view(r.card), eventId: r.eventId } : null;
+  return r ? { card: await view(r.card, b), eventId: r.eventId } : null;
 }
 
 /** Staff hand over a treat (after one confirm tap). Marked used on the server straight away; works only once. */
@@ -109,7 +119,7 @@ export async function giveTreatAction(rewardId: string) {
   if (!r) return { ok: false as const, error: "This treat was already used or has expired." };
   const c = (await getCard(r.card_id))!;
   await onCardChanged(b, c); // refresh their Wallet card so the treat disappears
-  return { ok: true as const, card: await view(c), title: r.title };
+  return { ok: true as const, card: await view(c, b), title: r.title };
 }
 
 export type SendTreatResult =
@@ -152,7 +162,7 @@ export async function sendTreatAction(
   const d = await notifyCustomer(b, c, message ?? `A treat from ${b.name}: ${title}`, r);
   const delivered =
     d.wallet === "apple" ? "On their Apple Wallet card" : d.wallet === "google" ? "On their Google Wallet card" : "On their card page";
-  return { ok: true, card: await view(c), title: r.title, delivered: delivered + (d.email ? " and by email" : "") };
+  return { ok: true, card: await view(c, b), title: r.title, delivered: delivered + (d.email ? " and by email" : "") };
 }
 
 export async function undoAction(eventId: string) {
@@ -160,5 +170,5 @@ export async function undoAction(eventId: string) {
   if (!w) return null;
   const b = (await getBusiness(w.businessId))!;
   const c = await undo(b, eventId, { staffId: w.staffId, owner: w.staffId == null });
-  return c ? await view(c) : null;
+  return c ? await view(c, b) : null;
 }

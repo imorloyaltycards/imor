@@ -138,8 +138,8 @@ export default async function JoinPage({
       </h1>
       <p className="mt-2 text-center text-lg text-ink-soft">
         {b.mode === "stamps"
-          ? `${b.stamps_required} visits = ${b.reward_text.toLowerCase()}`
-          : `${b.reward_text} at ${b.points_required} points`}
+          ? `${Math.ceil(b.stamps_required / Math.max(1, b.stamps_per_visit ?? 1))} visits = ${b.reward_text.toLowerCase()}`
+          : `${b.points_per_visit} points a visit · ${b.reward_text} at ${b.points_required} points`}
       </p>
 
       {status.ok ? (

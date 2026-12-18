@@ -45,7 +45,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/portal
               </div>
             </div>
             <div className="text-right">
-              <div className="font-semibold">{b.mode === "stamps" ? `${c.stamps}/${b.stamps_required}` : `${c.points} pts`}</div>
+              <div className="font-semibold">{b.mode === "stamps" ? `${c.stamps}/${b.stamps_required}` : `${c.points}/${b.points_required} pts`}</div>
               {c.rewards_available > 0 && <div className="text-sm font-medium text-good">🎁 {c.rewards_available} ready</div>}
             </div>
           </Link>
