@@ -1,6 +1,7 @@
 import { requireBusiness } from "@/lib/owner";
 import { KINDS, type Kind } from "@/lib/presets";
-import { bonusLabel, campaignResults, customersByAbsence, MESSAGE_GAP_DAYS, RESULT_WINDOW_DAYS } from "@/lib/winback";
+import { bonusLabel, customersByAbsence, MESSAGE_GAP_DAYS } from "@/lib/winback";
+import { campaignHistory, RESULT_WINDOW_DAYS } from "@/lib/messages";
 import { absencePeriods } from "@/lib/winback-copy";
 import { WinBack } from "./WinBack";
 import { rangeFor } from "@/lib/date-range-server";
@@ -11,7 +12,7 @@ export const metadata = { title: "We miss you" };
 export default async function WinBackPage({ searchParams }: PageProps<"/portal/winback">) {
   const b = await requireBusiness();
   const range = await rangeFor("winback", await searchParams, { fallback: "3m", earliest: new Date(b.created_at) });
-  const [customers, results] = await Promise.all([customersByAbsence(b.id), campaignResults(b.id, range)]);
+  const [customers, results] = await Promise.all([customersByAbsence(b), campaignHistory(b.id, "winback", range)]);
   const missDays = KINDS[b.kind as Kind]?.missDays ?? 30;
   return (
     <div>

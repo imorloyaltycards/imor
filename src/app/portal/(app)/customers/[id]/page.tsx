@@ -147,6 +147,9 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
           )}
           <span className={`mt-1 inline-block rounded-full px-3 py-0.5 text-sm font-semibold ${label.cls}`}>{label.t}</span>
         </div>
+        <Link href={`/portal/customers/message?to=${c.id}`} className="btn-ghost ml-auto shrink-0 py-2 text-sm">
+          ✉️ Send a message
+        </Link>
       </div>
 
       <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">

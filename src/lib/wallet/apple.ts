@@ -193,7 +193,11 @@ export async function buildPkpass(b: Business, c: Card & { apple_auth_token: str
         : "None right now.",
     },
     // Always present, so a new note from the shop counts as a change and shows on the lock screen.
-    { key: "news", label: `From ${b.name}`, value: c.message || "Thanks for visiting!", changeMessage: "%@" },
+    // Group promotions are set "quiet": the note still updates, but without a lock-screen alert
+    // (Apple: never use change messages for marketing).
+    c.message_quiet
+      ? { key: "news", label: `From ${b.name}`, value: c.message || "Thanks for visiting!" }
+      : { key: "news", label: `From ${b.name}`, value: c.message || "Thanks for visiting!", changeMessage: "%@" },
     { key: "code", label: "Card number", value: c.code },
     { key: "link", label: "Your card online", value: `${appUrl()}/c/${c.id}` },
     { key: "help", label: "Lost your phone?", value: `Add your email on your card page and we can move your ${r.mode === "points" ? "points" : "stamps"} to a new phone.` },
@@ -208,10 +212,11 @@ export async function buildPkpass(b: Business, c: Card & { apple_auth_token: str
  * APNs needs HTTP/2 with the pass certificate. Awaited inside the request (not after it),
  * because Cloud Run slows the CPU right down once a response has been sent.
  */
-export async function pushUpdate(pushTokens: string[]) {
-  if (!pushTokens.length) return;
+export async function pushUpdate(pushTokens: string[]): Promise<number> {
+  if (!pushTokens.length) return 0;
   const creds = loadCreds();
-  if (!creds) return;
+  if (!creds) return 0;
+  let accepted = 0;
   const http2 = await import("node:http2");
   const client = http2.connect("https://api.push.apple.com", { cert: creds.cert, key: creds.key, passphrase: creds.passphrase });
   client.on("error", (e) => console.error("[apns] connection error", e.message));
@@ -231,7 +236,10 @@ export async function pushUpdate(pushTokens: string[]) {
               let body = "";
               req.on("data", (d) => (body += d));
               req.on("end", () => {
-                if (status === 200) console.log("[apns] sent", t.slice(0, 8));
+                if (status === 200) {
+                  accepted++;
+                  console.log("[apns] sent", t.slice(0, 8));
+                }
                 else console.error("[apns] failed", status, t.slice(0, 8), body.slice(0, 200));
                 resolve();
               });
@@ -252,4 +260,5 @@ export async function pushUpdate(pushTokens: string[]) {
   } finally {
     client.close();
   }
+  return accepted;
 }

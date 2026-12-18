@@ -68,6 +68,7 @@ export type Card = {
   apple_auth_token: string | null;
   message: string | null;
   messages_opt_out: boolean;
+  message_quiet?: boolean;
   marketing_ok: boolean;
   ref_code: string | null;
   referred_by: string | null;

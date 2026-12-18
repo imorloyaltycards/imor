@@ -11,10 +11,16 @@ import {
   type MessageStyle,
 } from "@/lib/winback-copy";
 import { winbackAction } from "../../actions";
+import { RecipientList } from "@/components/RecipientList";
+import { ConfirmSend } from "@/components/ConfirmSend";
+import { channelCounts, channelText, deliveryText } from "@/lib/message-rules";
 
 type Customer = {
   id: string;
   first_name: string;
+  last_visit_at: string | null;
+  wallet: "apple" | "google" | null;
+  email_ok: boolean;
   days_away: number;
   usual_gap: number | null;
   total_visits: number;
@@ -28,6 +34,10 @@ type Result = {
   message: string;
   offer_text: string | null;
   sent: number;
+  on_wallet: number;
+  emailed: number;
+  page_only: number;
+  email_limited: number;
   came_back: number;
   offers_used: number;
   counting: boolean;
@@ -73,7 +83,6 @@ const chip = (on: boolean) =>
 export function WinBack(p: Props) {
   const [days, setDays] = useState(p.defaultDays);
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
-  const [showList, setShowList] = useState(false);
   const [style, setStyle] = useState<MessageStyle>("friendly");
   const [offer, setOffer] = useState<"bonus" | "item">("bonus");
   const [itemText, setItemText] = useState("");
@@ -103,13 +112,27 @@ export function WinBack(p: Props) {
     (c) => c.total_visits >= MIN_VISITS_FOR_PATTERN,
   ).length;
 
-  const toggle = (id: string) =>
-    setUnticked((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
+  const sendable = matching.filter(canSend);
+  const selectedIds = new Set(selected.map((c) => c.id));
+  const setSelected = (next: Set<string>) =>
+    setUnticked(new Set(sendable.filter((c) => !next.has(c.id)).map((c) => c.id)));
+  const listRows = matching.map((c) => ({
+    id: c.id,
+    first_name: c.first_name,
+    last_visit_at: c.last_visit_at,
+    ok: canSend(c),
+    why: c.opted_out
+      ? "Turned messages off"
+      : c.recently_messaged
+        ? `Messaged in the last ${p.gapDays} days`
+        : channelText(c),
+    extra:
+      `away ${away(c.days_away)}` +
+      (c.usual_gap != null && c.total_visits >= MIN_VISITS_FOR_PATTERN
+        ? `, usually every ${away(Math.max(1, c.usual_gap))}`
+        : ""),
+  }));
+  const counts = channelCounts(selected);
 
   return (
     <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -164,52 +187,19 @@ export function WinBack(p: Props) {
                 {cooldown > 0 &&
                   ` · ${cooldown} messaged in the last ${p.gapDays} days`}
                 {optedOut > 0 && ` · ${optedOut} turned messages off`}
-                {unticked.size > 0 && ` · ${unticked.size} unticked by you`}
+                {sendable.length > selected.length &&
+                  ` · ${sendable.length - selected.length} unticked by you`}
               </div>
             </div>
-            {matching.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowList((s) => !s)}
-                className="text-sm font-medium text-violet underline underline-offset-4"
-              >
-                {showList ? "Hide list" : "See who"}
-              </button>
-            )}
           </div>
 
-          {showList && (
-            <div className="mt-3 max-h-80 overflow-y-auto rounded-2xl border border-line">
-              {matching.map((c, i) => (
-                <label
-                  key={c.id}
-                  className={`flex cursor-pointer items-center gap-3 px-4 py-2.5 ${i ? "border-t border-line" : ""} ${canSend(c) ? "" : "opacity-60"}`}
-                >
-                  <input
-                    type="checkbox"
-                    className="h-5 w-5 accent-violet"
-                    disabled={!canSend(c)}
-                    checked={canSend(c) && !unticked.has(c.id)}
-                    onChange={() => toggle(c.id)}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium">{c.first_name}</div>
-                    <div className="text-sm text-ink-soft">
-                      Away {away(c.days_away)}
-                      {c.usual_gap != null &&
-                        c.total_visits >= MIN_VISITS_FOR_PATTERN &&
-                        ` · usually every ${away(Math.max(1, c.usual_gap))}`}
-                      {c.opted_out
-                        ? " · turned messages off"
-                        : c.recently_messaged
-                          ? ` · messaged in the last ${p.gapDays} days`
-                          : !c.reachable
-                            ? " · sees it on their card page only"
-                            : ""}
-                    </div>
-                  </div>
-                </label>
-              ))}
+          {matching.length > 0 && (
+            <div className="mt-3">
+              <RecipientList
+                rows={listRows}
+                selected={selectedIds}
+                onChange={setSelected}
+              />
             </div>
           )}
         </section>
@@ -356,16 +346,14 @@ export function WinBack(p: Props) {
           {state.ok && (
             <p className="text-center font-medium text-good">✓ {state.ok}</p>
           )}
-          <button
-            disabled={pending || selected.length === 0 || !message.trim()}
-            className="btn-primary w-full py-4 text-lg disabled:opacity-50"
-          >
-            {pending
-              ? "Sending…"
-              : selected.length
-                ? `💌 Send to ${selected.length} ${selected.length === 1 ? "customer" : "customers"}`
-                : "Nobody to send to"}
-          </button>
+          <ConfirmSend
+            count={selected.length}
+            wallet={counts.wallet}
+            email={counts.email}
+            pageOnly={counts.pageOnly}
+            pending={pending}
+            disabled={!message.trim()}
+          />
           <p className="text-center text-xs text-ink-soft">
             Free. Arrives on their Wallet card, and by email only if they said
             yes to offers. Nobody gets more than one every {p.gapDays} days.
@@ -390,13 +378,14 @@ export function WinBack(p: Props) {
           </p>
         ) : (
           <div className="mt-3 overflow-x-auto rounded-3xl border border-line bg-paper">
-            <table className="w-full min-w-[560px] text-left">
+            <table className="w-full min-w-[680px] text-left">
               <thead className="text-sm text-ink-soft">
                 <tr>
                   <th className="px-4 py-2.5 font-medium">Sent</th>
                   <th className="px-3 py-2.5 text-right font-medium">
                     Contacted
                   </th>
+                  <th className="px-3 py-2.5 font-medium">How it arrived</th>
                   <th className="px-3 py-2.5 text-right font-medium">
                     Visited within {p.windowDays} days
                   </th>
@@ -426,6 +415,9 @@ export function WinBack(p: Props) {
                     </td>
                     <td className="px-3 py-2.5 text-right tabular-nums">
                       {r.sent}
+                    </td>
+                    <td className="px-3 py-2.5 text-sm text-ink-soft">
+                      {deliveryText(r)}
                     </td>
                     <td className="px-3 py-2.5 text-right tabular-nums">
                       {r.came_back}

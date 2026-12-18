@@ -11,7 +11,7 @@
  * Treats already on a customer's card can still be used, and settings are kept for if they upgrade again.
  */
 export type Plan = "standard" | "premium";
-export type PremiumFeature = "treats" | "surprise" | "birthday" | "double_stamps" | "monthly_report" | "referrals" | "staff_insights" | "second_visit" | "comparisons";
+export type PremiumFeature = "treats" | "surprise" | "birthday" | "double_stamps" | "monthly_report" | "referrals" | "staff_insights" | "second_visit" | "comparisons" | "broadcasts" | "scheduled_messages";
 
 /**
  * Which plan each feature needs. Staff activity/fraud checks: plan not decided yet, so Standard (everyone) for now.
@@ -26,6 +26,8 @@ export const FEATURE_PLAN: Record<PremiumFeature, Plan> = {
   staff_insights: "standard", // Asif 18 Dec: Standard (decided)
   second_visit: "standard", // Asif 18 Dec: Standard
   comparisons: "premium", // Asif 18 Dec (date-range brief): period-on-period comparison is Premium; history itself is Standard
+  broadcasts: "premium", // Asif 18 Dec: messages to groups/segments are Premium; one customer + We miss you stay Standard
+  scheduled_messages: "premium", // Asif 18 Dec
 };
 
 type PlanFields = { plan?: string | null; status: string; trial_ends_at: string | Date; premium_until?: string | Date | null };
@@ -41,6 +43,8 @@ export const FEATURE_LABEL: Record<PremiumFeature, string> = {
   staff_insights: "Staff activity and fraud checks",
   second_visit: "Second-visit reward",
   comparisons: "Period comparisons",
+  broadcasts: "Group messages and promotions",
+  scheduled_messages: "Scheduled messages",
 };
 
 export const planOf = (b: PlanFields): Plan => (b.plan === "premium" ? "premium" : "standard");

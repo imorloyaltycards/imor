@@ -356,4 +356,20 @@ create index if not exists alerts_business_created_idx on alerts(business_id, cr
 create index if not exists cards_business_created_idx on cards(business_id, created_at);
 create index if not exists rewards_business_issued_idx on rewards(business_id, issued_at);
 create index if not exists rewards_business_redeemed_idx on rewards(business_id, redeemed_at);
+
+-- Messaging (18 Dec 2026): pick recipients, general "Send a message", delivery outcomes, scheduling.
+alter table campaigns add column if not exists kind text not null default 'winback';   -- winback | message
+alter table campaigns add column if not exists audience text;                           -- one | picked | everyone | regulars | new | nearly | absence
+alter table campaigns add column if not exists status text not null default 'sent';     -- scheduled | sent | cancelled
+alter table campaigns add column if not exists scheduled_for timestamptz;
+alter table campaigns add column if not exists card_ids uuid[];                         -- who was ticked (for scheduled sends)
+alter table campaigns add column if not exists alert boolean not null default true;     -- iPhone lock-screen alert allowed
+alter table campaigns add column if not exists skipped int not null default 0;
+create index if not exists campaigns_due_idx on campaigns(scheduled_for) where status = 'scheduled';
+alter table campaign_recipients add column if not exists via_wallet text;               -- apple | google
+alter table campaign_recipients add column if not exists wallet_ok boolean;             -- Apple/Google accepted the update
+alter table campaign_recipients add column if not exists emailed boolean not null default false;
+alter table campaign_recipients add column if not exists email_note text;               -- why no email: daily_limit | failed
+alter table cards add column if not exists message_quiet boolean not null default false; -- latest note updates the pass without a lock-screen alert
+create table if not exists email_quota (day date primary key, n int not null default 0);  -- marketing emails per UTC day (Resend free plan)
 `;

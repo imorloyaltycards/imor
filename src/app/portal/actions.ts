@@ -10,6 +10,7 @@ import { requireBusiness, requireOwner } from "@/lib/owner";
 import { changeRules, getBusiness, previewRuleChange, rulesOf, uniqueSlug } from "@/lib/store";
 import { KINDS, THEMES, type Kind } from "@/lib/presets";
 import { onBusinessChanged, onCardChanged } from "@/lib/wallet";
+import { hasFeature } from "@/lib/plan";
 
 type FormState = { error?: string; ok?: string };
 
@@ -323,7 +324,7 @@ export async function winbackAction(
   fd: FormData,
 ): Promise<FormState> {
   const b = await requireBusiness();
-  const { sendWinback } = await import("@/lib/winback");
+  const { sendCampaign } = await import("@/lib/messages");
   const ids = String(fd.get("card_ids") ?? "")
     .split(",")
     .filter((s) => /^[0-9a-f-]{36}$/i.test(s));
@@ -345,7 +346,16 @@ export async function winbackAction(
       : kind === "item"
         ? { kind: "item" as const, text: itemText }
         : { kind: "none" as const };
-  const r = await sendWinback(b, ids, message, offer, days);
+  // We miss you is a personal reminder, so it may use the lock-screen alert on iPhone.
+  const r = await sendCampaign(b, {
+    kind: "winback",
+    audience: "absence",
+    cardIds: ids,
+    message,
+    alert: true,
+    offer,
+    offerDays: days,
+  });
   revalidatePath("/portal/winback");
   if (!r.sent)
     return {
@@ -355,6 +365,84 @@ export async function winbackAction(
   return {
     ok: `Sent to ${r.sent} ${r.sent === 1 ? "customer" : "customers"}${r.skipped ? ` (${r.skipped} skipped: messaged recently or turned messages off)` : ""}.`,
   };
+}
+
+// ---------- Send a message (Customers) ----------
+
+export async function messageAction(
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const b = await requireBusiness();
+  const { sendCampaign, scheduleCampaign } = await import("@/lib/messages");
+  const { isAudience, MESSAGE_MAX } = await import("@/lib/message-rules");
+  const audience = String(fd.get("audience") ?? "");
+  if (!isAudience(audience)) return { error: "Pick who it's for." };
+  const ids = [
+    ...new Set(
+      String(fd.get("card_ids") ?? "")
+        .split(",")
+        .filter((s) => /^[0-9a-f-]{36}$/i.test(s)),
+    ),
+  ];
+  const message = String(fd.get("message") ?? "")
+    .trim()
+    .slice(0, MESSAGE_MAX);
+  if (!ids.length) return { error: "Pick at least one customer." };
+  if (!message) return { error: "Write a short message." };
+  const group = audience !== "one" || ids.length > 1;
+  if (audience === "one" && ids.length > 1)
+    return { error: "Pick just one customer, or choose a group." };
+  if (group && !hasFeature(b, "broadcasts"))
+    return {
+      error:
+        "Messages to groups are part of Premium. You can still message one customer.",
+    };
+  // Apple: lock-screen alerts aren't for marketing, so group messages update iPhone cards quietly.
+  const input = {
+    kind: "message" as const,
+    audience,
+    cardIds: ids,
+    message,
+    alert: !group,
+  };
+  if (String(fd.get("when")) === "later") {
+    if (!hasFeature(b, "scheduled_messages"))
+      return { error: "Scheduling is part of Premium." };
+    const date = String(fd.get("date") ?? "");
+    const time = String(fd.get("time") ?? "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time))
+      return { error: "Pick a day and a time." };
+    const at = await one<{ at: Date; ok: boolean }>(
+      `select ($1::date + $2::time) at time zone 'Europe/London' as at,
+              ($1::date + $2::time) at time zone 'Europe/London' between now() + interval '5 minutes' and now() + interval '60 days' as ok`,
+      [date, time],
+    );
+    if (!at?.ok)
+      return { error: "Pick a time at least 5 minutes from now, within 60 days." };
+    await scheduleCampaign(b, input, new Date(at.at));
+    revalidatePath("/portal/customers/message");
+    return {
+      ok: `Scheduled for ${new Date(at.at).toLocaleString("en-GB", { timeZone: "Europe/London", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}. Limits are checked again when it goes.`,
+    };
+  }
+  const r = await sendCampaign(b, input);
+  revalidatePath("/portal/customers/message");
+  if (!r.sent)
+    return {
+      error:
+        "Nobody to send to: they were messaged recently or turned messages off.",
+    };
+  return {
+    ok: `Sent to ${r.sent} ${r.sent === 1 ? "customer" : "customers"}${r.skipped ? ` (${r.skipped} skipped: messaged recently or turned messages off)` : ""}.`,
+  };
+}
+
+export async function cancelScheduledAction(fd: FormData) {
+  const b = await requireBusiness();
+  const { cancelScheduled } = await import("@/lib/messages");
+  await cancelScheduled(b.id, String(fd.get("id") ?? ""));
+  revalidatePath("/portal/customers/message");
 }
 
 // ---------- Treats (rewards) ----------
@@ -378,7 +466,6 @@ export async function saveRewardsAction(
   };
   if (s.personal.enabled && !s.personal.presets.length)
     return { error: "Add at least one treat to the list." };
-  const { hasFeature } = await import("@/lib/plan");
   if (s.personal.enabled && !hasFeature(b, "treats"))
     return { error: "Treats are part of Premium." };
   await saveRewardSettings(b.id, s);
@@ -395,7 +482,6 @@ export async function ownerSendTreatAction(
   const { issueReward, rewardSettings } = await import("@/lib/rewards");
   const { notifyCustomer } = await import("@/lib/notify");
   const { getCard } = await import("@/lib/store");
-  const { hasFeature } = await import("@/lib/plan");
   if (!hasFeature(b, "treats")) return { error: "Treats are part of Premium." };
   if (!rewardSettings(b).personal.enabled)
     return { error: "Switch on treats first (Rewards tab)." };
@@ -480,7 +566,6 @@ export async function saveSurpriseAction(
 ): Promise<FormState> {
   const b = await requireBusiness();
   const { rewardSettings, saveRewardSettings } = await import("@/lib/rewards");
-  const { hasFeature } = await import("@/lib/plan");
   const s = rewardSettings(b);
   const n = (k: string, d: number) =>
     parseInt(String(fd.get(k) ?? ""), 10) || d;
@@ -504,7 +589,6 @@ export async function saveReferralAction(
 ): Promise<FormState> {
   const b = await requireBusiness();
   const { rewardSettings, saveRewardSettings } = await import("@/lib/rewards");
-  const { hasFeature } = await import("@/lib/plan");
   const s = rewardSettings(b);
   const n = (k: string, d: number) =>
     parseInt(String(fd.get(k) ?? ""), 10) || d;
@@ -559,7 +643,6 @@ export async function saveOccasionAction(
 ): Promise<FormState> {
   const b = await requireBusiness();
   const { rewardSettings, saveRewardSettings } = await import("@/lib/rewards");
-  const { hasFeature } = await import("@/lib/plan");
   const s = rewardSettings(b);
   const enabled = fd.get("enabled") === "1";
   const reward = String(fd.get("reward") ?? "")

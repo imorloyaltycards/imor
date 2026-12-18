@@ -3,6 +3,7 @@ import { q } from "@/lib/db";
 import { getBusiness } from "@/lib/store";
 import { birthdaysForToday, issueBirthdayIfDue } from "@/lib/occasions";
 import { notifyCustomer } from "@/lib/notify";
+import { runDueCampaigns } from "@/lib/messages";
 
 /**
  * Daily job (Cloud Scheduler, e.g. 8am UK) with header "x-cron-secret: <CRON_SECRET>".
@@ -26,5 +27,7 @@ export async function POST(req: Request) {
       }
     }
   }
-  return Response.json({ birthdays });
+  // Backup for scheduled messages, in case the 15-minute job isn't set up.
+  const scheduled = await runDueCampaigns();
+  return Response.json({ birthdays, scheduled });
 }

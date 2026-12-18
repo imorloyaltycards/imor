@@ -188,12 +188,26 @@ export async function updateObject(b: Business, c: Card) {
   if (!res.ok && res.status !== 404) throw new Error(`Google update ${res.status}: ${await res.text()}`);
 }
 
-/** A message on the pass that also pops up as a phone notification (Google allows a few a day). */
-export async function addMessage(c: Card, header: string, body: string) {
-  const res = await api("POST", `/loyaltyObject/${encodeURIComponent(objectId(c))}/addMessage`, {
-    message: { id: `m${Date.now()}`, header, body, messageType: "TEXT_AND_NOTIFY" },
-  });
-  if (!res.ok && res.status !== 404) throw new Error(`Google message ${res.status}: ${await res.text()}`);
+/**
+ * A message on the back of the pass. With notify it also pops up as a phone notification:
+ * Google allows at most 3 of those per pass per 24 hours, so when the quota is used up we
+ * still add the message, just without the alert.
+ * Returns "alert" | "quiet" (added without an alert) | "missing" (pass not saved yet).
+ */
+export async function addMessage(c: Card, header: string, body: string, notify = true): Promise<"alert" | "quiet" | "missing"> {
+  const post = (type: string) =>
+    api("POST", `/loyaltyObject/${encodeURIComponent(objectId(c))}/addMessage`, {
+      message: { id: `m${Date.now()}${Math.random().toString(36).slice(2, 6)}`, header, body, messageType: type },
+    });
+  let res = await post(notify ? "TEXT_AND_NOTIFY" : "TEXT");
+  if (res.status === 404) return "missing";
+  if (res.ok) return notify ? "alert" : "quiet";
+  const text = await res.text();
+  if (notify && (res.status === 429 || /quota/i.test(text))) {
+    res = await post("TEXT");
+    if (res.ok) return "quiet";
+  }
+  throw new Error(`Google message ${res.status}: ${text.slice(0, 300)}`);
 }
 
 /** Create or update the shop's card design. */

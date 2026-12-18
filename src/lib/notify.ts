@@ -6,7 +6,32 @@ import { onCardChanged, sendWalletMessage } from "./wallet";
 import { sendEmail } from "./email";
 import { appUrl } from "./url";
 
-export type Delivery = { wallet: "apple" | "google" | null; email: boolean };
+export type Delivery = {
+  wallet: "apple" | "google" | null;
+  /** Apple/Google accepted the update (the phone may still be off, or have notifications turned off). */
+  walletOk: boolean;
+  email: boolean;
+  /** Why no email went: "daily_limit" (iMor's free email allowance for today is used up) or "failed". */
+  emailNote: string | null;
+};
+
+/**
+ * Marketing emails per UTC day across all of iMor. Resend's free plan allows 100 emails a day in total,
+ * so we keep the rest for sign-in and reset codes. Set MARKETING_EMAILS_PER_DAY to change.
+ */
+export const marketingEmailsPerDay = () => Math.max(0, Number(process.env.MARKETING_EMAILS_PER_DAY ?? 60) || 0);
+
+/** Take one email from today's allowance. False when it's used up. */
+async function reserveEmail(): Promise<boolean> {
+  const limit = marketingEmailsPerDay();
+  const r = await one<{ n: number }>(
+    `insert into email_quota (day, n) values ((now() at time zone 'UTC')::date, 1)
+     on conflict (day) do update set n = email_quota.n + 1 where email_quota.n < $1
+     returning n`,
+    [limit],
+  );
+  return Boolean(r) && limit > 0;
+}
 
 /**
  * Tell a customer about a note or treat from the shop, using free channels only:
@@ -16,19 +41,32 @@ export type Delivery = { wallet: "apple" | "google" | null; email: boolean };
  *    replies go to the owner, and every email has a one-tap unsubscribe link.
  * Never throws: the treat is already safely saved, so a failed delivery only means it shows next time.
  */
-export async function notifyCustomer(b: Business, c: Card, message: string, reward: Reward | null): Promise<Delivery> {
-  const out: Delivery = { wallet: null, email: false };
+export async function notifyCustomer(
+  b: Business,
+  c: Card,
+  message: string,
+  reward: Reward | null,
+  opts: { alert?: boolean } = {},
+): Promise<Delivery> {
+  const alert = opts.alert ?? true;
+  const out: Delivery = { wallet: null, walletOk: false, email: false, emailNote: null };
   try {
-    await onCardChanged(b, c);
+    const synced = await onCardChanged(b, c);
     if (c.wallet && !c.messages_opt_out) {
       out.wallet = c.wallet;
-      if (c.wallet === "google") await sendWalletMessage(b, c, reward ? `🎁 ${reward.title}` : b.name, message);
+      out.walletOk = synced;
+      if (c.wallet === "google") {
+        const r = await sendWalletMessage(b, c, reward ? `🎁 ${reward.title}` : b.name, message, alert);
+        out.walletOk = r === "alert" || r === "quiet";
+      }
     }
   } catch (e) {
     console.error("[notify] wallet", c.id, e);
   }
   try {
-    if (c.email && c.email_verified && c.marketing_ok && !c.messages_opt_out) {
+    if (c.email && c.email_verified && c.marketing_ok && !c.messages_opt_out && !(await reserveEmail())) {
+      out.emailNote = "daily_limit";
+    } else if (c.email && c.email_verified && c.marketing_ok && !c.messages_opt_out) {
       const owner = await one<{ email: string }>("select email from owners where business_id = $1 order by created_at limit 1", [b.id]);
       const unsub = `${appUrl()}/c/${c.id}/email-off`;
       await sendEmail(
@@ -46,6 +84,7 @@ export async function notifyCustomer(b: Business, c: Card, message: string, rewa
     }
   } catch (e) {
     console.error("[notify] email", c.id, e);
+    out.emailNote = "failed";
   }
   return out;
 }

@@ -32,7 +32,12 @@ export default async function CustomersPage({ searchParams }: PageProps<"/portal
   const timed = list && list !== "nearly" && list !== "regulars";
   return (
     <div>
-      <h1 className="font-display text-3xl font-semibold">{list ? LISTS[list] : "Customers"}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="font-display text-3xl font-semibold">{list ? LISTS[list] : "Customers"}</h1>
+        <Link href="/portal/customers/message" className="btn-primary py-2.5">
+          ✉️ Send a message
+        </Link>
+      </div>
       {timed && <p className="mt-1 font-medium">{range.key === "all" ? "All time" : `${range.key === "custom" ? "" : `${range.label} · `}${rangeText(range)}`}</p>}
       <div className="mt-3">
         <DateRangePicker screen="customers" value={range} today={range.today} fallback="all" label="Joined or active in" />

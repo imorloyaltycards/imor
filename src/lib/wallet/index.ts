@@ -4,18 +4,25 @@ import type { Business, Card } from "../store";
 import { addMessage, googleConfigured, updateObject, upsertClass } from "./google";
 import { appleConfigured, pushUpdate } from "./apple";
 
-/** Called after any change to a card: keeps the pass on the customer's phone in sync. Never throws. */
-export async function onCardChanged(b: Business, c: Card) {
+/**
+ * Called after any change to a card: keeps the pass on the customer's phone in sync. Never throws.
+ * Returns true when Apple/Google accepted the update (false: no pass on a phone, not configured, or failed).
+ */
+export async function onCardChanged(b: Business, c: Card): Promise<boolean> {
   try {
     await q("update cards set updated_at = now() where id = $1", [c.id]);
-    if (c.wallet === "google" && googleConfigured()) await updateObject(b, c);
+    if (c.wallet === "google" && googleConfigured()) {
+      await updateObject(b, c);
+      return true;
+    }
     if (c.wallet === "apple" && appleConfigured()) {
       const rows = await q<{ push_token: string }>("select push_token from apple_registrations where card_id = $1", [c.id]);
-      await pushUpdate(rows.map((r) => r.push_token));
+      return (await pushUpdate(rows.map((r) => r.push_token))) > 0;
     }
   } catch (e) {
     console.error("[wallet] update failed", c.id, e);
   }
+  return false;
 }
 
 /** Called after the owner changes the card's look. */
@@ -35,9 +42,10 @@ export async function onBusinessChanged(b: Business) {
   }
 }
 
-/** Google Wallet notification. (Apple shows the note via the pass update itself.) */
-export async function sendWalletMessage(_b: Business, c: Card, header: string, body: string) {
-  if (c.wallet === "google" && googleConfigured()) await addMessage(c, header, body);
+/** Google Wallet message (with an alert unless notify is false). Apple shows the note via the pass update itself. */
+export async function sendWalletMessage(_b: Business, c: Card, header: string, body: string, notify = true) {
+  if (c.wallet === "google" && googleConfigured()) return addMessage(c, header, body, notify);
+  return null;
 }
 
 export { googleConfigured, appleConfigured };
