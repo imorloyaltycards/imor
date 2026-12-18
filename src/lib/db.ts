@@ -7,7 +7,7 @@ import { SCHEMA } from "./schema";
  *   Hyperdrive, which keeps the real connections warm. Workers may not share a
  *   connection between requests, so each query/transaction opens a light client
  *   through Hyperdrive and closes it again.
- * - Node with DATABASE_URL: one shared connection pool.
+ * - Node with DATABASE_URL: one shared connection pool (DB_SCHEMA puts the design preview in its own schema).
  * - Local dev / demo (no DATABASE_URL): real Postgres in-process via PGlite, stored in ./.data.
  */
 
@@ -51,6 +51,25 @@ async function makeNodeDriver(): Promise<Driver> {
     const { default: postgres } = await import("postgres");
     // prepare:false is required for Supabase's transaction pooler (port 6543).
     const sql = postgres(url, { prepare: false, max: 5, onnotice: () => {}, ssl: /localhost|127\.0\.0\.1/.test(url) ? false : "require" });
+
+    // Design preview: keep all its tables in their own schema (e.g. DB_SCHEMA=preview) inside the same
+    // database, fully apart from the live tables. The pooler doesn't keep session settings, so every
+    // query runs in a short transaction that sets the schema first.
+    const schema = process.env.DB_SCHEMA?.trim();
+    if (schema) {
+      if (!/^[a-z_][a-z0-9_]*$/.test(schema) || schema === "public") throw new Error("DB_SCHEMA must be a simple lowercase name other than public");
+      const scoped = <R>(fn: (t: Sql) => Promise<R>) =>
+        sql.begin(async (t) => {
+          await t.unsafe(`set local search_path to ${schema}, public, extensions`);
+          return fn(t as unknown as Sql);
+        }) as Promise<R>;
+      if (process.env.DB_AUTO_MIGRATE !== "false") {
+        await sql.unsafe(`create schema if not exists ${schema}`);
+        await scoped((t) => t.unsafe(SCHEMA));
+      }
+      return { q: (text, params) => scoped((t) => wrap(t)(text, params)), tx: (fn) => scoped((t) => fn(wrap(t))) };
+    }
+
     if (process.env.DB_AUTO_MIGRATE !== "false") await sql.unsafe(SCHEMA);
     return { q: wrap(sql), tx: (fn) => sql.begin((t) => fn(wrap(t as unknown as Sql))) as never };
   }
