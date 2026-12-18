@@ -17,11 +17,16 @@ type FormState = { error?: string; ok?: string };
 
 export async function signup(_p: FormState, fd: FormData): Promise<FormState> {
   const name = String(fd.get("name") ?? "").trim();
-  const email = String(fd.get("email") ?? "").trim().toLowerCase();
+  const email = String(fd.get("email") ?? "")
+    .trim()
+    .toLowerCase();
   const password = String(fd.get("password") ?? "");
-  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Please fill in your name and email." };
-  if (password.length < 8) return { error: "Password needs at least 8 characters." };
-  if (await one("select 1 from owners where email = $1", [email])) return { error: "That email already has an account. Log in instead." };
+  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    return { error: "Please fill in your name and email." };
+  if (password.length < 8)
+    return { error: "Password needs at least 8 characters." };
+  if (await one("select 1 from owners where email = $1", [email]))
+    return { error: "That email already has an account. Log in instead." };
   const [o] = await q<{ id: string }>(
     "insert into owners (email, name, password_hash) values ($1,$2,$3) returning id",
     [email, name, hashSecret(password)],
@@ -31,12 +36,17 @@ export async function signup(_p: FormState, fd: FormData): Promise<FormState> {
 }
 
 export async function login(_p: FormState, fd: FormData): Promise<FormState> {
-  const email = String(fd.get("email") ?? "").trim().toLowerCase();
+  const email = String(fd.get("email") ?? "")
+    .trim()
+    .toLowerCase();
   const password = String(fd.get("password") ?? "");
-  const o = await one<{ id: string; business_id: string | null; password_hash: string }>(
-    "select id, business_id, password_hash from owners where email = $1",
-    [email],
-  );
+  const o = await one<{
+    id: string;
+    business_id: string | null;
+    password_hash: string;
+  }>("select id, business_id, password_hash from owners where email = $1", [
+    email,
+  ]);
   if (!o || !checkSecret(password, o.password_hash)) {
     await new Promise((r) => setTimeout(r, 600));
     return { error: "Email or password is wrong." };
@@ -52,11 +62,19 @@ export async function logout() {
 
 // ---------- First-time setup ----------
 
-export async function createBusiness(_p: FormState, fd: FormData): Promise<FormState> {
+export async function createBusiness(
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
   const o = await requireOwner();
   if (o.businessId) redirect("/portal");
-  const name = String(fd.get("business_name") ?? "").trim().slice(0, 60);
-  const kind = (String(fd.get("kind") ?? "cafe") as Kind) in KINDS ? (String(fd.get("kind")) as Kind) : "cafe";
+  const name = String(fd.get("business_name") ?? "")
+    .trim()
+    .slice(0, 60);
+  const kind =
+    (String(fd.get("kind") ?? "cafe") as Kind) in KINDS
+      ? (String(fd.get("kind")) as Kind)
+      : "cafe";
   if (!name) return { error: "What's your shop called?" };
   const preset = KINDS[kind];
   const theme = THEMES.find((t) => t.id === preset.theme)!;
@@ -64,10 +82,27 @@ export async function createBusiness(_p: FormState, fd: FormData): Promise<FormS
   const [b] = await q<{ id: string }>(
     `insert into businesses (slug, name, kind, brand_color, accent_color, reward_text, stamps_required, max_stamps_per_day, stamp_gap_minutes)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
-    [slug, name, kind, theme.brand, theme.accent, preset.reward, preset.stamps, preset.perDay, preset.gap],
+    [
+      slug,
+      name,
+      kind,
+      theme.brand,
+      theme.accent,
+      preset.reward,
+      preset.stamps,
+      preset.perDay,
+      preset.gap,
+    ],
   );
-  await q("update owners set business_id = $2 where id = $1", [o.ownerId, b.id]);
-  await setOwnerSession({ ownerId: o.ownerId, businessId: b.id, email: o.email });
+  await q("update owners set business_id = $2 where id = $1", [
+    o.ownerId,
+    b.id,
+  ]);
+  await setOwnerSession({
+    ownerId: o.ownerId,
+    businessId: b.id,
+    email: o.email,
+  });
   redirect("/portal/card?welcome=1");
 }
 
@@ -77,16 +112,30 @@ const hex = (v: FormDataEntryValue | null, fallback: string) => {
   const s = String(v ?? "");
   return /^#[0-9a-fA-F]{6}$/.test(s) ? s : fallback;
 };
-const int = (v: FormDataEntryValue | null, min: number, max: number, fallback: number) => {
+const int = (
+  v: FormDataEntryValue | null,
+  min: number,
+  max: number,
+  fallback: number,
+) => {
   const n = parseInt(String(v ?? ""), 10);
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 };
 
-export async function saveCard(_p: FormState, fd: FormData): Promise<FormState> {
+export async function saveCard(
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
   const b = await requireBusiness();
 
-  const name = String(fd.get("name") ?? "").trim().slice(0, 60) || b.name;
-  const reward = String(fd.get("reward_text") ?? "").trim().slice(0, 60) || b.reward_text;
+  const name =
+    String(fd.get("name") ?? "")
+      .trim()
+      .slice(0, 60) || b.name;
+  const reward =
+    String(fd.get("reward_text") ?? "")
+      .trim()
+      .slice(0, 60) || b.reward_text;
   const brand = hex(fd.get("brand_color"), b.brand_color);
   const accent = hex(fd.get("accent_color"), b.accent_color);
   const welcome = int(fd.get("welcome_stamps"), 0, 5, b.welcome_stamps);
@@ -95,8 +144,10 @@ export async function saveCard(_p: FormState, fd: FormData): Promise<FormState> 
   let logoUrl = b.logo_url;
   const logo = fd.get("logo");
   if (logo && typeof logo !== "string" && logo.size > 0) {
-    if (logo.size > 1_000_000) return { error: "Logo is too big. Please use one under 1 MB." };
-    if (!/^image\/(png|jpeg|webp)$/.test(logo.type)) return { error: "Logo must be a PNG or JPG." };
+    if (logo.size > 1_000_000)
+      return { error: "Logo is too big. Please use one under 1 MB." };
+    if (!/^image\/(png|jpeg|webp)$/.test(logo.type))
+      return { error: "Logo must be a PNG or JPG." };
     const data = Buffer.from(await logo.arrayBuffer()).toString("base64");
     await q(
       `insert into business_logos (business_id, mime, data_b64) values ($1,$2,$3)
@@ -119,12 +170,24 @@ export async function saveCard(_p: FormState, fd: FormData): Promise<FormState> 
     spacing: String(fd.get("name_spacing") ?? ""),
   });
   const iconRaw = String(fd.get("stamp_icon") ?? "");
-  const stampIcon = STAMP_ICONS.some((s) => s.id === iconRaw) ? iconRaw : b.stamp_icon;
+  const stampIcon = STAMP_ICONS.some((s) => s.id === iconRaw)
+    ? iconRaw
+    : b.stamp_icon;
 
   await q(
     `update businesses set name=$2, reward_text=$3, brand_color=$4, accent_color=$5, welcome_stamps=$6, logo_url=$7,
        name_style=($8::text)::jsonb, stamp_icon=$9, design_version = design_version + 1 where id=$1`,
-    [b.id, name, reward, brand, accent, welcome, logoUrl, JSON.stringify(nameStyle), stampIcon],
+    [
+      b.id,
+      name,
+      reward,
+      brand,
+      accent,
+      welcome,
+      logoUrl,
+      JSON.stringify(nameStyle),
+      stampIcon,
+    ],
   );
 
   // Rules: re-applied to every card without taking anything away.
@@ -132,30 +195,68 @@ export async function saveCard(_p: FormState, fd: FormData): Promise<FormState> 
   const next = {
     mode: mode as "stamps" | "points",
     stamps_required: int(fd.get("stamps_required"), 2, 50, b.stamps_required),
-    points_per_visit: int(fd.get("points_per_visit"), 1, 1000, b.points_per_visit),
-    points_required: int(fd.get("points_required"), 1, 100000, b.points_required),
-    max_stamps_per_day: int(fd.get("max_stamps_per_day"), 0, 20, b.max_stamps_per_day),
-    stamp_gap_minutes: int(fd.get("stamp_gap_minutes"), 0, 240, b.stamp_gap_minutes),
+    points_per_visit: int(
+      fd.get("points_per_visit"),
+      1,
+      1000,
+      b.points_per_visit,
+    ),
+    points_required: int(
+      fd.get("points_required"),
+      1,
+      100000,
+      b.points_required,
+    ),
+    max_stamps_per_day: int(
+      fd.get("max_stamps_per_day"),
+      0,
+      20,
+      b.max_stamps_per_day,
+    ),
+    stamp_gap_minutes: int(
+      fd.get("stamp_gap_minutes"),
+      0,
+      240,
+      b.stamp_gap_minutes,
+    ),
   };
   const fresh = (await getBusiness(b.id))!;
   const moved = await changeRules(fresh, next);
   await onBusinessChanged((await getBusiness(b.id))!);
 
   revalidatePath("/portal", "layout");
-  return { ok: moved > 0 ? `Saved. ${moved} customer cards updated, nobody lost any stamps.` : "Saved." };
+  return {
+    ok:
+      moved > 0
+        ? `Saved. ${moved} customer cards updated, nobody lost any stamps.`
+        : "Saved.",
+  };
 }
 
 // ---------- Staff ----------
 
-export async function addStaff(_p: FormState, fd: FormData): Promise<FormState> {
+export async function addStaff(
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
   const b = await requireBusiness();
-  const name = String(fd.get("name") ?? "").trim().slice(0, 30);
+  const name = String(fd.get("name") ?? "")
+    .trim()
+    .slice(0, 30);
   const pin = String(fd.get("pin") ?? "");
   if (!name) return { error: "Add a name." };
   if (!/^\d{4}$/.test(pin)) return { error: "PIN must be 4 numbers." };
-  const others = await q<{ pin_hash: string }>("select pin_hash from staff where business_id = $1 and active", [b.id]);
-  if (others.some((s) => checkSecret(pin, s.pin_hash))) return { error: "Someone already uses that PIN. Pick another." };
-  await q("insert into staff (business_id, name, pin_hash) values ($1,$2,$3)", [b.id, name, hashSecret(pin)]);
+  const others = await q<{ pin_hash: string }>(
+    "select pin_hash from staff where business_id = $1 and active",
+    [b.id],
+  );
+  if (others.some((s) => checkSecret(pin, s.pin_hash)))
+    return { error: "Someone already uses that PIN. Pick another." };
+  await q("insert into staff (business_id, name, pin_hash) values ($1,$2,$3)", [
+    b.id,
+    name,
+    hashSecret(pin),
+  ]);
   revalidatePath("/portal/staff");
   return { ok: `${name} added.` };
 }
@@ -163,7 +264,10 @@ export async function addStaff(_p: FormState, fd: FormData): Promise<FormState> 
 /** "Has left": their PIN stops working at once and their till session ends. Their name stays on past stamps. */
 export async function removeStaff(staffId: string) {
   const b = await requireBusiness();
-  await q("update staff set active = false where id = $1 and business_id = $2", [staffId, b.id]);
+  await q(
+    "update staff set active = false where id = $1 and business_id = $2",
+    [staffId, b.id],
+  );
   revalidatePath("/portal/staff");
 }
 
@@ -172,37 +276,66 @@ export async function reactivateStaff(staffId: string, fd: FormData) {
   const b = await requireBusiness();
   const pin = String(fd.get("pin") ?? "");
   if (!/^\d{4}$/.test(pin)) redirect("/portal/staff?e=pin4");
-  const others = await q<{ pin_hash: string }>("select pin_hash from staff where business_id = $1 and active", [b.id]);
-  if (others.some((o) => checkSecret(pin, o.pin_hash))) redirect("/portal/staff?e=pintaken");
-  await q("update staff set active = true, pin_hash = $3 where id = $1 and business_id = $2", [staffId, b.id, hashSecret(pin)]);
+  const others = await q<{ pin_hash: string }>(
+    "select pin_hash from staff where business_id = $1 and active",
+    [b.id],
+  );
+  if (others.some((o) => checkSecret(pin, o.pin_hash)))
+    redirect("/portal/staff?e=pintaken");
+  await q(
+    "update staff set active = true, pin_hash = $3 where id = $1 and business_id = $2",
+    [staffId, b.id, hashSecret(pin)],
+  );
   revalidatePath("/portal/staff");
 }
 
 // ---------- We miss you ----------
 
-export async function winbackAction(_p: FormState, fd: FormData): Promise<FormState> {
+export async function winbackAction(
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
   const b = await requireBusiness();
   const { sendWinback } = await import("@/lib/winback");
   const ids = String(fd.get("card_ids") ?? "")
     .split(",")
     .filter((s) => /^[0-9a-f-]{36}$/i.test(s));
-  const message = String(fd.get("message") ?? "").trim().slice(0, 300);
+  const message = String(fd.get("message") ?? "")
+    .trim()
+    .slice(0, 300);
   const kind = String(fd.get("offer") ?? "none");
-  const itemText = String(fd.get("offer_text") ?? "").trim().slice(0, 40);
+  const itemText = String(fd.get("offer_text") ?? "")
+    .trim()
+    .slice(0, 40);
   const days = int(fd.get("days"), 1, 60, 14);
   if (!ids.length) return { error: "Pick at least one customer." };
   if (!message) return { error: "Write a short message." };
-  if (kind === "item" && !itemText) return { error: "What's the offer? For example: Free cake." };
-  const offer = kind === "bonus" ? { kind: "bonus" as const } : kind === "item" ? { kind: "item" as const, text: itemText } : { kind: "none" as const };
+  if (kind === "item" && !itemText)
+    return { error: "What's the offer? For example: Free cake." };
+  const offer =
+    kind === "bonus"
+      ? { kind: "bonus" as const }
+      : kind === "item"
+        ? { kind: "item" as const, text: itemText }
+        : { kind: "none" as const };
   const r = await sendWinback(b, ids, message, offer, days);
   revalidatePath("/portal/winback");
-  if (!r.sent) return { error: "Nobody to send to: they were all messaged recently or turned messages off." };
-  return { ok: `Sent to ${r.sent} ${r.sent === 1 ? "customer" : "customers"}${r.skipped ? ` (${r.skipped} skipped: messaged recently or turned messages off)` : ""}.` };
+  if (!r.sent)
+    return {
+      error:
+        "Nobody to send to: they were all messaged recently or turned messages off.",
+    };
+  return {
+    ok: `Sent to ${r.sent} ${r.sent === 1 ? "customer" : "customers"}${r.skipped ? ` (${r.skipped} skipped: messaged recently or turned messages off)` : ""}.`,
+  };
 }
 
 // ---------- Treats (rewards) ----------
 
-export async function saveRewardsAction(_p: FormState, fd: FormData): Promise<FormState> {
+export async function saveRewardsAction(
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
   const b = await requireBusiness();
   const { rewardSettings, saveRewardSettings } = await import("@/lib/rewards");
   const s = rewardSettings(b);
@@ -216,36 +349,70 @@ export async function saveRewardsAction(_p: FormState, fd: FormData): Promise<Fo
     staffCanSend: fd.get("staff_can_send") === "1",
     presets: [...new Set(presets)],
   };
-  if (s.personal.enabled && !s.personal.presets.length) return { error: "Add at least one treat to the list." };
+  if (s.personal.enabled && !s.personal.presets.length)
+    return { error: "Add at least one treat to the list." };
   const { hasFeature } = await import("@/lib/plan");
-  if (s.personal.enabled && !hasFeature(b, "treats")) return { error: "Treats are part of Premium." };
+  if (s.personal.enabled && !hasFeature(b, "treats"))
+    return { error: "Treats are part of Premium." };
   await saveRewardSettings(b.id, s);
   revalidatePath("/portal", "layout");
   return { ok: "Saved." };
 }
 
-export async function ownerSendTreatAction(cardId: string, _p: FormState, fd: FormData): Promise<FormState> {
+export async function ownerSendTreatAction(
+  cardId: string,
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
   const b = await requireBusiness();
   const { issueReward, rewardSettings } = await import("@/lib/rewards");
   const { notifyCustomer } = await import("@/lib/notify");
   const { getCard } = await import("@/lib/store");
   const { hasFeature } = await import("@/lib/plan");
   if (!hasFeature(b, "treats")) return { error: "Treats are part of Premium." };
-  if (!rewardSettings(b).personal.enabled) return { error: "Switch on treats first (Rewards tab)." };
-  const title = String(fd.get("title") ?? "").trim().slice(0, 60);
-  const message = String(fd.get("message") ?? "").trim().slice(0, 300);
+  if (!rewardSettings(b).personal.enabled)
+    return { error: "Switch on treats first (Rewards tab)." };
+  const title = String(fd.get("title") ?? "")
+    .trim()
+    .slice(0, 60);
+  const message = String(fd.get("message") ?? "")
+    .trim()
+    .slice(0, 300);
   const daysRaw = String(fd.get("days") ?? "30");
   const days = daysRaw === "none" ? null : int(daysRaw, 1, 365, 30);
   const key = String(fd.get("idem") ?? "");
   if (!title) return { error: "Pick a treat or type one." };
   if (!/^[\w-]{8,64}$/.test(key)) return { error: "Please try again." };
-  const r = await issueReward(b, { cardId, source: "personal", title, message, expiresInDays: days, idemKey: `owner:${key}` }, { staffId: null, owner: true });
+  const r = await issueReward(
+    b,
+    {
+      cardId,
+      source: "personal",
+      title,
+      message,
+      expiresInDays: days,
+      idemKey: `owner:${key}`,
+    },
+    { staffId: null, owner: true },
+  );
   if (!r) return { error: "Customer not found." };
   const c = (await getCard(cardId))!;
-  const d = await notifyCustomer(b, c, message || `A treat from ${b.name}: ${title}`, r);
+  const d = await notifyCustomer(
+    b,
+    c,
+    message || `A treat from ${b.name}: ${title}`,
+    r,
+  );
   revalidatePath(`/portal/customers/${cardId}`);
-  const where = d.wallet === "apple" ? "their Apple Wallet card" : d.wallet === "google" ? "their Google Wallet card" : "their card page";
-  return { ok: `${title} sent. It's on ${where}${d.email ? " and in their email" : ""}.` };
+  const where =
+    d.wallet === "apple"
+      ? "their Apple Wallet card"
+      : d.wallet === "google"
+        ? "their Google Wallet card"
+        : "their card page";
+  return {
+    ok: `${title} sent. It's on ${where}${d.email ? " and in their email" : ""}.`,
+  };
 }
 
 export async function cancelTreatAction(rewardId: string, cardId: string) {
@@ -260,7 +427,11 @@ export async function cancelTreatAction(rewardId: string, cardId: string) {
 // ---------- Owner reversals and alerts (Staff section) ----------
 
 /** Owner reverses a stamp or reward from the last 30 days, with a reason. Kept on record. */
-export async function ownerReverseAction(eventId: string, cardId: string, fd: FormData) {
+export async function ownerReverseAction(
+  eventId: string,
+  cardId: string,
+  fd: FormData,
+) {
   const b = await requireBusiness();
   const { undo } = await import("@/lib/store");
   const reason = String(fd.get("reason") ?? "").trim() || "Reversed by owner";
@@ -276,12 +447,16 @@ export async function dismissAlertAction(alertId: string) {
   revalidatePath("/portal/staff");
 }
 
-export async function saveSurpriseAction(_p: FormState, fd: FormData): Promise<FormState> {
+export async function saveSurpriseAction(
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
   const b = await requireBusiness();
   const { rewardSettings, saveRewardSettings } = await import("@/lib/rewards");
   const { hasFeature } = await import("@/lib/plan");
   const s = rewardSettings(b);
-  const n = (k: string, d: number) => parseInt(String(fd.get(k) ?? ""), 10) || d;
+  const n = (k: string, d: number) =>
+    parseInt(String(fd.get(k) ?? ""), 10) || d;
   s.surprise = {
     enabled: fd.get("enabled") === "1",
     minVisits: n("minVisits", 10),
@@ -289,19 +464,26 @@ export async function saveSurpriseAction(_p: FormState, fd: FormData): Promise<F
     cooldownDays: n("cooldownDays", 60),
     monthlyCap: n("monthlyCap", 10),
   };
-  if (s.surprise.enabled && !hasFeature(b, "surprise")) return { error: "Surprise rewards are part of Premium." };
+  if (s.surprise.enabled && !hasFeature(b, "surprise"))
+    return { error: "Surprise rewards are part of Premium." };
   await saveRewardSettings(b.id, s);
   revalidatePath("/portal", "layout");
   return { ok: "Saved." };
 }
 
-export async function saveReferralAction(_p: FormState, fd: FormData): Promise<FormState> {
+export async function saveReferralAction(
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
   const b = await requireBusiness();
   const { rewardSettings, saveRewardSettings } = await import("@/lib/rewards");
   const { hasFeature } = await import("@/lib/plan");
   const s = rewardSettings(b);
-  const n = (k: string, d: number) => parseInt(String(fd.get(k) ?? ""), 10) || d;
-  const reward = String(fd.get("reward") ?? "").trim().slice(0, 40);
+  const n = (k: string, d: number) =>
+    parseInt(String(fd.get(k) ?? ""), 10) || d;
+  const reward = String(fd.get("reward") ?? "")
+    .trim()
+    .slice(0, 40);
   if (!reward) return { error: "Type the reward." };
   s.referral = {
     enabled: fd.get("enabled") === "1",
@@ -311,7 +493,8 @@ export async function saveReferralAction(_p: FormState, fd: FormData): Promise<F
     approval: fd.get("approval") === "manual" ? "manual" : "auto",
     monthlyCap: Math.min(20, Math.max(1, n("monthlyCap", 3))),
   };
-  if (s.referral.enabled && !hasFeature(b, "referrals")) return { error: "Refer a friend is part of Premium." };
+  if (s.referral.enabled && !hasFeature(b, "referrals"))
+    return { error: "Refer a friend is part of Premium." };
   await saveRewardSettings(b.id, s);
   revalidatePath("/portal", "layout");
   return { ok: "Saved." };
@@ -325,27 +508,54 @@ export async function decideReferralAction(friendId: string, approve: boolean) {
   const o = await decideReferral(b, friendId, approve);
   if (o) {
     const friend = (await getCard(friendId))!;
-    await notifyCustomer(b, o.referrer, `Thanks for recommending us to ${friend.first_name}! 🎁`, o.referrerReward);
-    if (o.friendReward) await notifyCustomer(b, friend, `Thanks for being a regular! 🎁`, o.friendReward);
+    await notifyCustomer(
+      b,
+      o.referrer,
+      `Thanks for recommending us to ${friend.first_name}! 🎁`,
+      o.referrerReward,
+    );
+    if (o.friendReward)
+      await notifyCustomer(
+        b,
+        friend,
+        `Thanks for being a regular! 🎁`,
+        o.friendReward,
+      );
   }
   revalidatePath("/portal/rewards");
 }
 
-export async function saveOccasionAction(which: "secondVisit" | "birthday", _p: FormState, fd: FormData): Promise<FormState> {
+export async function saveOccasionAction(
+  which: "secondVisit" | "birthday",
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
   const b = await requireBusiness();
   const { rewardSettings, saveRewardSettings } = await import("@/lib/rewards");
   const { hasFeature } = await import("@/lib/plan");
   const s = rewardSettings(b);
   const enabled = fd.get("enabled") === "1";
-  const reward = String(fd.get("reward") ?? "").trim().slice(0, 40);
+  const reward = String(fd.get("reward") ?? "")
+    .trim()
+    .slice(0, 40);
   const days = parseInt(String(fd.get("days") ?? ""), 10);
   if (enabled && !reward) return { error: "Type the treat." };
   if (which === "secondVisit") {
-    if (enabled && !hasFeature(b, "second_visit")) return { error: "Not on your plan." };
-    s.secondVisit = { enabled, reward: reward || s.secondVisit.reward, days: [3, 7, 14].includes(days) ? days : 7 };
+    if (enabled && !hasFeature(b, "second_visit"))
+      return { error: "Not on your plan." };
+    s.secondVisit = {
+      enabled,
+      reward: reward || s.secondVisit.reward,
+      days: [3, 7, 14].includes(days) ? days : 7,
+    };
   } else {
-    if (enabled && !hasFeature(b, "birthday")) return { error: "Birthday treats are part of Premium." };
-    s.birthday = { enabled, reward: reward || s.birthday.reward, validDays: [7, 14, 30].includes(days) ? days : 14 };
+    if (enabled && !hasFeature(b, "birthday"))
+      return { error: "Birthday treats are part of Premium." };
+    s.birthday = {
+      enabled,
+      reward: reward || s.birthday.reward,
+      validDays: [7, 14, 30].includes(days) ? days : 14,
+    };
   }
   await saveRewardSettings(b.id, s);
   revalidatePath("/portal", "layout");
@@ -358,10 +568,16 @@ export async function correctBirthdayAction(cardId: string, fd: FormData) {
   const { validBirthday } = await import("@/lib/occasions");
   const day = Number(fd.get("day"));
   const month = Number(fd.get("month"));
-  const reason = String(fd.get("reason") ?? "").trim().slice(0, 200) || "Corrected by owner";
+  const reason =
+    String(fd.get("reason") ?? "")
+      .trim()
+      .slice(0, 200) || "Corrected by owner";
   const clear = fd.get("clear") === "1";
   if (!clear && !validBirthday(day, month)) return;
-  const [c] = await q<{ birthday_day: number | null; birthday_month: number | null }>(
+  const [c] = await q<{
+    birthday_day: number | null;
+    birthday_month: number | null;
+  }>(
     "select birthday_day, birthday_month from cards where id = $1 and business_id = $2",
     [cardId, b.id],
   );
@@ -371,25 +587,40 @@ export async function correctBirthdayAction(cardId: string, fd: FormData) {
     "update cards set birthday_day = $2, birthday_month = $3, birthday_set_at = now(), birthday_prompt_done = true where id = $1",
     [cardId, clear ? null : day, clear ? null : month],
   );
-  await q("insert into card_changes (card_id, field, old_value, new_value, reason) values ($1,'birthday',$2,$3,$4)", [
-    cardId,
-    c.birthday_day ? `${c.birthday_day}/${c.birthday_month}` : null,
-    clear ? null : `${day}/${month}`,
-    reason,
-  ]);
+  await q(
+    "insert into card_changes (card_id, field, old_value, new_value, reason) values ($1,'birthday',$2,$3,$4)",
+    [
+      cardId,
+      c.birthday_day ? `${c.birthday_day}/${c.birthday_month}` : null,
+      clear ? null : `${day}/${month}`,
+      reason,
+    ],
+  );
   revalidatePath(`/portal/customers/${cardId}`);
 }
 
 // ---------- Forgot password ----------
 
-const tokenHash = async (t: string) => (await import("node:crypto")).createHash("sha256").update(t).digest("hex");
+const tokenHash = async (t: string) =>
+  (await import("node:crypto")).createHash("sha256").update(t).digest("hex");
 
 /** Always says the same thing, so nobody can find out which emails have an account. Links last 1 hour. */
-export async function forgotPasswordAction(_p: FormState, fd: FormData): Promise<FormState> {
-  const email = String(fd.get("email") ?? "").trim().toLowerCase();
-  const done = { ok: "If that email has an iMor account, we've sent a link. Check your inbox (and spam)." };
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Please check the email address." };
-  const o = await one<{ id: string; name: string }>("select id, name from owners where email = $1", [email]);
+export async function forgotPasswordAction(
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
+  const email = String(fd.get("email") ?? "")
+    .trim()
+    .toLowerCase();
+  const done = {
+    ok: "If that email has an iMor account, we've sent a link. Check your inbox (and spam).",
+  };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    return { error: "Please check the email address." };
+  const o = await one<{ id: string; name: string }>(
+    "select id, name from owners where email = $1",
+    [email],
+  );
   if (!o) return done;
   const recent = await one<{ n: number }>(
     "select count(*)::int as n from password_resets where owner_id = $1 and created_at > now() - interval '1 hour'",
@@ -398,18 +629,33 @@ export async function forgotPasswordAction(_p: FormState, fd: FormData): Promise
   if ((recent?.n ?? 0) >= 3) return done;
   const crypto = await import("node:crypto");
   const token = crypto.randomBytes(32).toString("base64url");
-  await q("insert into password_resets (owner_id, token_hash, expires_at) values ($1, $2, now() + interval '1 hour')", [o.id, await tokenHash(token)]);
+  await q(
+    "insert into password_resets (owner_id, token_hash, expires_at) values ($1, $2, now() + interval '1 hour')",
+    [o.id, await tokenHash(token)],
+  );
   const { sendEmail } = await import("@/lib/email");
   const link = `${await learnAppUrl()}/portal/reset?t=${token}`;
-  await sendEmail(
-    email,
-    "Reset your iMor password",
-    `Hi ${o.name.split(/\s+/)[0] || "there"},\n\nTap this link to choose a new password (it works for 1 hour):\n${link}\n\nIf you didn't ask for this, you can ignore this email. Your password hasn't changed.\n\niMor`,
-  );
+  try {
+    await sendEmail(
+      email,
+      "Reset your iMor password",
+      `Hi ${o.name.split(/\s+/)[0] || "there"},\n\nTap this link to choose a new password (it works for 1 hour):\n${link}\n\nIf you didn't ask for this, you can ignore this email. Your password hasn't changed.\n\niMor`,
+    );
+  } catch (e) {
+    console.error("[email] reset email failed:", e);
+    return {
+      error:
+        "We couldn't send the email just now. Please try again in a minute.",
+    };
+  }
   return done;
 }
 
-export async function resetPasswordAction(token: string, _p: FormState, fd: FormData): Promise<FormState> {
+export async function resetPasswordAction(
+  token: string,
+  _p: FormState,
+  fd: FormData,
+): Promise<FormState> {
   const password = String(fd.get("password") ?? "");
   if (password.length < 8) return { error: "Use at least 8 characters." };
   const r = await one<{ owner_id: string }>(
@@ -417,9 +663,18 @@ export async function resetPasswordAction(token: string, _p: FormState, fd: Form
       where token_hash = $1 and used_at is null and expires_at > now() returning owner_id`,
     [await tokenHash(token)],
   );
-  if (!r) return { error: "This link has expired or was already used. Ask for a new one." };
-  await q("update owners set password_hash = $2 where id = $1", [r.owner_id, hashSecret(password)]);
+  if (!r)
+    return {
+      error: "This link has expired or was already used. Ask for a new one.",
+    };
+  await q("update owners set password_hash = $2 where id = $1", [
+    r.owner_id,
+    hashSecret(password),
+  ]);
   // Any other unused links for this account stop working too.
-  await q("update password_resets set used_at = now() where owner_id = $1 and used_at is null", [r.owner_id]);
+  await q(
+    "update password_resets set used_at = now() where owner_id = $1 and used_at is null",
+    [r.owner_id],
+  );
   redirect("/portal/login?reset=1");
 }

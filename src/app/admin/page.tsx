@@ -4,8 +4,14 @@ import { revalidatePath } from "next/cache";
 import { one, q } from "@/lib/db";
 import { RESERVED_SLUGS } from "@/lib/presets";
 import { hasFeature, onTrial, premiumGranted } from "@/lib/plan";
-import { phoneVerification, setPhoneVerification, textProviderReady } from "@/lib/platform";
+import {
+  phoneVerification,
+  setPhoneVerification,
+  textProviderReady,
+} from "@/lib/platform";
 import { getOwner, isAdminEmail } from "@/lib/session";
+import { ActionForm } from "@/components/ActionForm";
+import { sendEmail } from "@/lib/email";
 import { effectiveStatus, slugify, type Business } from "@/lib/store";
 
 export const metadata = { title: "Super-admin", robots: { index: false } };
@@ -31,18 +37,29 @@ async function saveDeal(businessId: string, fd: FormData) {
   const freeDays = num("free_days");
   const cap = num("free_customer_cap");
   const pricePounds = String(fd.get("price") ?? "").trim();
-  const pricePence = pricePounds ? Math.round(parseFloat(pricePounds) * 100) : null;
+  const pricePence = pricePounds
+    ? Math.round(parseFloat(pricePounds) * 100)
+    : null;
   const status = String(fd.get("status") ?? "");
   const newSlug = slugify(String(fd.get("slug") ?? ""));
   if (newSlug && !RESERVED_SLUGS.has(newSlug)) {
-    const taken = await one<{ id: string }>("select id from businesses where slug = $1", [newSlug]);
-    if (!taken) await q("update businesses set slug = $2 where id = $1", [businessId, newSlug]);
+    const taken = await one<{ id: string }>(
+      "select id from businesses where slug = $1",
+      [newSlug],
+    );
+    if (!taken)
+      await q("update businesses set slug = $2 where id = $1", [
+        businessId,
+        newSlug,
+      ]);
   }
   const notes = String(fd.get("notes") ?? "").slice(0, 500);
   const plan = String(fd.get("plan") ?? "");
   const premiumUntilRaw = String(fd.get("premium_until") ?? "").trim();
   // A date (UK) means "Premium free until the end of that day"; empty clears it.
-  const premiumUntil = /^\d{4}-\d{2}-\d{2}$/.test(premiumUntilRaw) ? premiumUntilRaw : null;
+  const premiumUntil = /^\d{4}-\d{2}-\d{2}$/.test(premiumUntilRaw)
+    ? premiumUntilRaw
+    : null;
   const priceLocked = fd.get("price_locked") === "1";
   const admin = await requireAdmin();
 
@@ -57,7 +74,16 @@ async function saveDeal(businessId: string, fd: FormData) {
                             else (($7::text)::date + 1)::timestamp at time zone 'Europe/London' end,
        price_locked = $8
      where id = $1`,
-    [businessId, freeDays, cap, pricePence, status, plan, premiumUntil, priceLocked],
+    [
+      businessId,
+      freeDays,
+      cap,
+      pricePence,
+      status,
+      plan,
+      premiumUntil,
+      priceLocked,
+    ],
   );
   await q(
     `insert into deals (business_id, free_days, free_customer_cap, price_pence, notes, plan, status, premium_until, price_locked, set_by)
@@ -76,7 +102,9 @@ async function saveVerification(fd: FormData) {
     {
       enabled,
       channel: fd.get("channel") === "whatsapp" ? "whatsapp" : "sms",
-      transitionDays: [60, 90].includes(Number(fd.get("transitionDays"))) ? Number(fd.get("transitionDays")) : 90,
+      transitionDays: [60, 90].includes(Number(fd.get("transitionDays")))
+        ? Number(fd.get("transitionDays"))
+        : 90,
       enabledAt: enabled ? (cur.enabledAt ?? new Date().toISOString()) : null,
     },
     admin.email,
@@ -84,8 +112,33 @@ async function saveVerification(fd: FormData) {
   revalidatePath("/admin");
 }
 
+/** Sends one test email and shows Resend's exact answer, so email setup can be checked without server logs. */
+async function testEmail(
+  _p: { error?: string; ok?: string },
+  fd: FormData,
+): Promise<{ error?: string; ok?: string }> {
+  "use server";
+  const admin = await requireAdmin();
+  if (!process.env.RESEND_API_KEY)
+    return {
+      error:
+        "RESEND_API_KEY isn't set on this server, so emails only go to the log.",
+    };
+  const to = String(fd.get("to") ?? "").trim() || admin.email;
+  try {
+    await sendEmail(
+      to,
+      "iMor test email",
+      `This is a test email from iMor (${new Date().toISOString()}).\n\nIf you can read this, email is working.`,
+    );
+    return { ok: `Sent to ${to}. Check the inbox (and spam).` };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 export default async function AdminPage() {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const pv = await phoneVerification();
   const provider = textProviderReady();
   const shops = await q<
@@ -119,7 +172,8 @@ export default async function AdminPage() {
      from businesses b order by b.created_at desc`,
   );
 
-  for (const s of shops) if (typeof s.history === "string") s.history = JSON.parse(s.history);
+  for (const s of shops)
+    if (typeof s.history === "string") s.history = JSON.parse(s.history);
 
   return (
     <main className="mx-auto w-full max-w-6xl px-5 py-8">
@@ -131,33 +185,53 @@ export default async function AdminPage() {
       </div>
       <p className="mt-1 text-ink-soft">{shops.length} shops</p>
 
-      <form action={saveVerification} className="panel mt-6 grid gap-3 sm:grid-cols-4 sm:items-end">
+      <form
+        action={saveVerification}
+        className="panel mt-6 grid gap-3 sm:grid-cols-4 sm:items-end"
+      >
         <div className="sm:col-span-4">
-          <h2 className="font-semibold">Customer mobile verification (all shops)</h2>
+          <h2 className="font-semibold">
+            Customer mobile verification (all shops)
+          </h2>
           <p className="text-sm text-ink-soft">
-            Off for the pilot: customers give their mobile when they join and it&apos;s stored unverified. When on, new customers verify by code,
-            existing customers see &ldquo;Let&apos;s keep your rewards safe&rdquo; (they can keep collecting stamps), and refer-a-friend
+            Off for the pilot: customers give their mobile when they join and
+            it&apos;s stored unverified. When on, new customers verify by code,
+            existing customers see &ldquo;Let&apos;s keep your rewards
+            safe&rdquo; (they can keep collecting stamps), and refer-a-friend
             rewards wait for verified numbers.
-            {!provider && " No text provider is set up yet, so codes only go to the server log."}
+            {!provider &&
+              " No text provider is set up yet, so codes only go to the server log."}
           </p>
         </div>
         <label>
           <span className="label">Verification</span>
-          <select name="enabled" defaultValue={pv.enabled ? "1" : "0"} className="field py-3">
+          <select
+            name="enabled"
+            defaultValue={pv.enabled ? "1" : "0"}
+            className="field py-3"
+          >
             <option value="0">Off</option>
             <option value="1">On</option>
           </select>
         </label>
         <label>
           <span className="label">Send codes by</span>
-          <select name="channel" defaultValue={pv.channel} className="field py-3">
+          <select
+            name="channel"
+            defaultValue={pv.channel}
+            className="field py-3"
+          >
             <option value="sms">Text (SMS)</option>
             <option value="whatsapp">WhatsApp</option>
           </select>
         </label>
         <label>
           <span className="label">Existing customers have</span>
-          <select name="transitionDays" defaultValue={String(pv.transitionDays)} className="field py-3">
+          <select
+            name="transitionDays"
+            defaultValue={String(pv.transitionDays)}
+            className="field py-3"
+          >
             <option value="60">60 days</option>
             <option value="90">90 days</option>
           </select>
@@ -165,48 +239,114 @@ export default async function AdminPage() {
         <button className="btn-primary py-3">Save</button>
       </form>
 
+      <div className="panel mt-6">
+        <h2 className="font-semibold">Test email</h2>
+        <p className="mb-3 text-sm text-ink-soft">
+          {process.env.RESEND_API_KEY
+            ? `Sends from ${process.env.EMAIL_FROM ?? "iMor <hello@imor.co.uk>"} and shows Resend's exact answer.`
+            : "Email isn't set up on this server yet."}
+        </p>
+        <ActionForm
+          action={testEmail}
+          submit="Send test email"
+          className="flex flex-col gap-3 sm:flex-row"
+          submitClass="btn-primary py-3"
+        >
+          <input
+            name="to"
+            type="email"
+            defaultValue={admin.email}
+            className="field py-3 sm:flex-1"
+            aria-label="Send to"
+          />
+        </ActionForm>
+      </div>
+
       <div className="mt-6 flex flex-col gap-4">
         {shops.map((s) => {
           const st = effectiveStatus(s);
           return (
             <details key={s.id} className="panel">
               <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-6 gap-y-1">
-                <span className="h-4 w-4 rounded-full" style={{ background: s.brand_color }} />
+                <span
+                  className="h-4 w-4 rounded-full"
+                  style={{ background: s.brand_color }}
+                />
                 <span className="text-lg font-semibold">{s.name}</span>
                 <span className="text-sm text-ink-soft">/{s.slug}</span>
-                <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${st === "active" ? "bg-good/15 text-good" : st === "trial" ? "bg-gold/30" : "bg-bad/15 text-bad"}`}>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${st === "active" ? "bg-good/15 text-good" : st === "trial" ? "bg-gold/30" : "bg-bad/15 text-bad"}`}
+                >
                   {st}
                 </span>
                 <span className="rounded-full bg-violet/10 px-2.5 py-0.5 text-xs font-semibold text-violet">
                   {hasFeature(s, "treats") ? "Premium features" : "Standard"}
                   {s.plan !== "premium" && onTrial(s) ? " (trial)" : ""}
-                  {s.plan !== "premium" && !onTrial(s) && premiumGranted(s) ? " (granted)" : ""}
+                  {s.plan !== "premium" && !onTrial(s) && premiumGranted(s)
+                    ? " (granted)"
+                    : ""}
                 </span>
                 <span className="text-sm">{s.customers} customers</span>
                 <span className="text-sm">{s.visits_30} visits (30d)</span>
-                <span className="text-sm">£{(s.price_pence / 100).toFixed(2)}/mo</span>
+                <span className="text-sm">
+                  £{(s.price_pence / 100).toFixed(2)}/mo
+                </span>
                 <span className="text-sm text-ink-soft">{s.owner_email}</span>
               </summary>
-              <form action={saveDeal.bind(null, s.id)} className="mt-5 grid gap-3 sm:grid-cols-3">
+              <form
+                action={saveDeal.bind(null, s.id)}
+                className="mt-5 grid gap-3 sm:grid-cols-3"
+              >
                 <label className="sm:col-span-3">
-                  <span className="label">Web address (imor.co.uk/…). Changing it breaks QR posters already printed.</span>
-                  <input name="slug" defaultValue={s.slug} className="field py-3 font-mono" />
+                  <span className="label">
+                    Web address (imor.co.uk/…). Changing it breaks QR posters
+                    already printed.
+                  </span>
+                  <input
+                    name="slug"
+                    defaultValue={s.slug}
+                    className="field py-3 font-mono"
+                  />
                 </label>
                 <label>
                   <span className="label">Free days (from sign-up)</span>
-                  <input name="free_days" type="number" min={0} placeholder="e.g. 90" className="field py-3" />
+                  <input
+                    name="free_days"
+                    type="number"
+                    min={0}
+                    placeholder="e.g. 90"
+                    className="field py-3"
+                  />
                 </label>
                 <label>
                   <span className="label">Free customer cap</span>
-                  <input name="free_customer_cap" type="number" min={0} defaultValue={s.free_customer_cap ?? ""} placeholder="none" className="field py-3" />
+                  <input
+                    name="free_customer_cap"
+                    type="number"
+                    min={0}
+                    defaultValue={s.free_customer_cap ?? ""}
+                    placeholder="none"
+                    className="field py-3"
+                  />
                 </label>
                 <label>
                   <span className="label">Price £/month</span>
-                  <input name="price" type="number" step="0.01" min={0} defaultValue={(s.price_pence / 100).toFixed(2)} className="field py-3" />
+                  <input
+                    name="price"
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    defaultValue={(s.price_pence / 100).toFixed(2)}
+                    className="field py-3"
+                  />
                 </label>
                 <label>
                   <span className="label">Status</span>
-                  <select name="status" defaultValue={s.status} className="field py-3">
+                  <select
+                    name="status"
+                    defaultValue={s.status}
+                    className="field py-3"
+                  >
                     <option value="trial">trial</option>
                     <option value="active">active (paying)</option>
                     <option value="restricted">restricted</option>
@@ -214,7 +354,11 @@ export default async function AdminPage() {
                 </label>
                 <label>
                   <span className="label">Plan</span>
-                  <select name="plan" defaultValue={s.plan === "premium" ? "premium" : "standard"} className="field py-3">
+                  <select
+                    name="plan"
+                    defaultValue={s.plan === "premium" ? "premium" : "standard"}
+                    className="field py-3"
+                  >
                     <option value="standard">Standard</option>
                     <option value="premium">Premium</option>
                   </select>
@@ -224,21 +368,49 @@ export default async function AdminPage() {
                   <input
                     name="premium_until"
                     type="date"
-                    defaultValue={s.premium_until ? new Date(new Date(s.premium_until).getTime() - 86_400_000).toISOString().slice(0, 10) : ""}
+                    defaultValue={
+                      s.premium_until
+                        ? new Date(
+                            new Date(s.premium_until).getTime() - 86_400_000,
+                          )
+                            .toISOString()
+                            .slice(0, 10)
+                        : ""
+                    }
                     className="field py-3"
                   />
                 </label>
                 <label className="flex items-center gap-3 sm:col-span-2">
-                  <input name="price_locked" type="checkbox" value="1" defaultChecked={s.price_locked} className="h-6 w-6 accent-violet" />
-                  <span>Price locked for life (founding price, never raised)</span>
+                  <input
+                    name="price_locked"
+                    type="checkbox"
+                    value="1"
+                    defaultChecked={s.price_locked}
+                    className="h-6 w-6 accent-violet"
+                  />
+                  <span>
+                    Price locked for life (founding price, never raised)
+                  </span>
                 </label>
                 <label className="sm:col-span-3">
-                  <span className="label">What did we offer them? (saved in history)</span>
-                  <input name="notes" defaultValue={s.last_note ?? ""} placeholder="e.g. Pilot: 3 months free, then £19 founding price for life" className="field py-3" />
+                  <span className="label">
+                    What did we offer them? (saved in history)
+                  </span>
+                  <input
+                    name="notes"
+                    defaultValue={s.last_note ?? ""}
+                    placeholder="e.g. Pilot: 3 months free, then £19 founding price for life"
+                    className="field py-3"
+                  />
                 </label>
                 <div className="flex items-center justify-between sm:col-span-3">
                   <span className="text-sm text-ink-soft">
-                    {s.status === "trial" && new Date(s.trial_ends_at) > new Date() ? "Premium free on trial until " : "Trial ended "}{new Date(s.trial_ends_at).toLocaleDateString("en-GB")} · joined {new Date(s.created_at).toLocaleDateString("en-GB")}
+                    {s.status === "trial" &&
+                    new Date(s.trial_ends_at) > new Date()
+                      ? "Premium free on trial until "
+                      : "Trial ended "}
+                    {new Date(s.trial_ends_at).toLocaleDateString("en-GB")} ·
+                    joined {new Date(s.created_at).toLocaleDateString("en-GB")}
                   </span>
                   <button className="btn-primary py-3">Save deal</button>
                 </div>
@@ -249,14 +421,23 @@ export default async function AdminPage() {
                   <ul className="mt-1 space-y-1 text-ink-soft">
                     {s.history.map((d, i) => (
                       <li key={i}>
-                        {new Date(d.created_at).toLocaleString("en-GB", { timeZone: "Europe/London", dateStyle: "short", timeStyle: "short" })} ·{" "}
+                        {new Date(d.created_at).toLocaleString("en-GB", {
+                          timeZone: "Europe/London",
+                          dateStyle: "short",
+                          timeStyle: "short",
+                        })}{" "}
+                        ·{" "}
                         {[
-                          d.plan && (d.plan === "premium" ? "Premium" : "Standard"),
+                          d.plan &&
+                            (d.plan === "premium" ? "Premium" : "Standard"),
                           d.status,
-                          d.price_pence != null && `£${(d.price_pence / 100).toFixed(2)}/mo${d.price_locked ? " locked" : ""}`,
-                          d.premium_until && `Premium free to ${new Date(new Date(d.premium_until).getTime() - 86_400_000).toLocaleDateString("en-GB")}`,
+                          d.price_pence != null &&
+                            `£${(d.price_pence / 100).toFixed(2)}/mo${d.price_locked ? " locked" : ""}`,
+                          d.premium_until &&
+                            `Premium free to ${new Date(new Date(d.premium_until).getTime() - 86_400_000).toLocaleDateString("en-GB")}`,
                           d.free_days != null && `${d.free_days} free days`,
-                          d.free_customer_cap != null && `cap ${d.free_customer_cap}`,
+                          d.free_customer_cap != null &&
+                            `cap ${d.free_customer_cap}`,
                           d.notes,
                           d.set_by && `by ${d.set_by}`,
                         ]
