@@ -138,7 +138,8 @@ export async function saveCard(
       .slice(0, 60) || b.reward_text;
   const brand = hex(fd.get("brand_color"), b.brand_color);
   const accent = hex(fd.get("accent_color"), b.accent_color);
-  const welcome = int(fd.get("welcome_stamps"), 0, 5, b.welcome_stamps);
+  const welcome = int(fd.get("welcome_stamps"), 0, 50, b.welcome_stamps);
+  const welcomePoints = int(fd.get("welcome_points"), 0, 100000, b.welcome_points ?? 0);
 
   // Logo upload (stored in the database; served from /api/logo/<id>)
   let logoUrl = b.logo_url;
@@ -176,7 +177,7 @@ export async function saveCard(
 
   await q(
     `update businesses set name=$2, reward_text=$3, brand_color=$4, accent_color=$5, welcome_stamps=$6, logo_url=$7,
-       name_style=($8::text)::jsonb, stamp_icon=$9, design_version = design_version + 1 where id=$1`,
+       name_style=($8::text)::jsonb, stamp_icon=$9, welcome_points=$10, design_version = design_version + 1 where id=$1`,
     [
       b.id,
       name,
@@ -187,6 +188,7 @@ export async function saveCard(
       logoUrl,
       JSON.stringify(nameStyle),
       stampIcon,
+      welcomePoints,
     ],
   );
 

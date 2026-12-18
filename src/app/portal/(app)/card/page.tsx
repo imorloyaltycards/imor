@@ -26,6 +26,7 @@ export default async function CardPage({ searchParams }: PageProps<"/portal/card
           max_stamps_per_day: b.max_stamps_per_day,
           stamp_gap_minutes: b.stamp_gap_minutes,
           welcome_stamps: b.welcome_stamps,
+          welcome_points: b.welcome_points ?? 0,
           name_style: nameStyleOf(b.name_style),
           stamp_icon: stampIconOf(b),
           kind: b.kind,

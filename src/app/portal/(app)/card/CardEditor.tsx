@@ -24,6 +24,7 @@ type Init = CardLook & {
   max_stamps_per_day: number;
   stamp_gap_minutes: number;
   welcome_stamps: number;
+  welcome_points: number;
 };
 
 const FREQUENCIES: {
@@ -441,31 +442,93 @@ export function CardEditor({
               </label>
             </>
           )}
-          <div className="sm:col-span-2">
-            <span className="label">
-              {v.mode === "stamps"
-                ? "Free stamps for joining"
-                : "Free visits for joining"}
-            </span>
-            <div className="flex gap-2">
-              {[0, 1, 2, 3].map((n) => (
-                <button
-                  type="button"
-                  key={n}
-                  onClick={() => set("welcome_stamps", n)}
-                  className={`btn flex-1 border-2 px-2 ${v.welcome_stamps === n ? "border-violet bg-soft" : "border-line"}`}
-                >
-                  {n === 0 ? "None" : n}
-                </button>
-              ))}
-            </div>
-            {v.mode === "points" && v.welcome_stamps > 0 && (
-              <p className="mt-2 text-sm text-ink-soft">
-                New customers start with {v.welcome_stamps * v.points_per_visit}{" "}
-                points.
-              </p>
-            )}
-          </div>
+          {/* Welcome head start: stamps for stamp cards, points for points cards. Off, or any number. */}
+          {(() => {
+            const key =
+              v.mode === "stamps" ? "welcome_stamps" : "welcome_points";
+            const val = v[key];
+            const max =
+              v.mode === "stamps"
+                ? Math.max(1, v.stamps_required - 1)
+                : Math.max(1, v.points_required - 1);
+            const on = val > 0;
+            return (
+              <div className="sm:col-span-2">
+                <span className="label">
+                  {v.mode === "stamps"
+                    ? "Free stamps for joining"
+                    : "Head start for new customers"}
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={!on}
+                      onClick={() => set(key, 0)}
+                      className={`btn border-2 px-5 ${!on ? "border-violet bg-soft" : "border-line"}`}
+                    >
+                      Off
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() =>
+                        set(
+                          key,
+                          on
+                            ? val
+                            : v.mode === "stamps"
+                              ? 1
+                              : Math.min(max, v.points_per_visit * 2),
+                        )
+                      }
+                      className={`btn border-2 px-5 ${on ? "border-violet bg-soft" : "border-line"}`}
+                    >
+                      On
+                    </button>
+                  </div>
+                  {on && (
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={max}
+                        value={val}
+                        onChange={(e) =>
+                          set(
+                            key,
+                            Math.max(
+                              0,
+                              Math.min(max, Math.floor(+e.target.value || 0)),
+                            ),
+                          )
+                        }
+                        className="field w-28 py-3 text-center"
+                        aria-label={
+                          v.mode === "stamps" ? "Free stamps" : "Free points"
+                        }
+                      />
+                      <span className="text-ink-soft">
+                        {v.mode === "stamps"
+                          ? val === 1
+                            ? "stamp"
+                            : "stamps"
+                          : "points"}
+                      </span>
+                    </label>
+                  )}
+                </div>
+                <p className="mt-2 text-sm text-ink-soft">
+                  {on
+                    ? v.mode === "stamps"
+                      ? `New customers start with ${val} of ${v.stamps_required} stamps.`
+                      : `New customers start with ${val} of ${v.points_required} points.`
+                    : "New customers start from zero."}
+                </p>
+              </div>
+            );
+          })()}
         </section>
 
         {/* How often a customer can earn a stamp */}
@@ -559,6 +622,7 @@ export function CardEditor({
           "points_per_visit",
           "points_required",
           "welcome_stamps",
+          "welcome_points",
           "max_stamps_per_day",
           "stamp_gap_minutes",
         ] as const

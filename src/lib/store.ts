@@ -29,6 +29,7 @@ export type Business = {
   max_stamps_per_day: number;
   stamp_gap_minutes: number;
   welcome_stamps: number;
+  welcome_points: number;
   rewards_settings: unknown;
   name_style: unknown;
   stamp_icon: string | null;
@@ -165,7 +166,8 @@ export async function createCard(
       [b.id, newCardCode(), newTotpSecret(), name, opts.referredBy ?? null, opts.referralState ?? null, opts.deviceId ?? null, opts.phone ?? null, Boolean(opts.marketing)],
     );
     await t(`insert into events (business_id, card_id, kind) values ($1, $2, 'join')`, [b.id, c.id]);
-    if (b.welcome_stamps > 0) {
+    const headStart = b.mode === "points" ? (b.welcome_points ?? 0) : 0;
+    if (b.mode === "stamps" && b.welcome_stamps > 0) {
       let p = progressOf(c);
       for (let i = 0; i < b.welcome_stamps; i++) p = addVisit(p, rulesOf(b));
       const [u] = await t<Card>(
@@ -176,6 +178,13 @@ export async function createCard(
         `insert into events (business_id, card_id, kind, stamps_delta, note) values ($1,$2,'stamp',$3,'welcome bonus')`,
         [b.id, c.id, b.welcome_stamps],
       );
+      return u;
+    }
+    if (headStart > 0) {
+      // Points cards: a head start in points (not counted as visits).
+      const pts = Math.min(headStart, Math.max(0, b.points_required - 1));
+      const [u] = await t<Card>(`update cards set points=$2 where id=$1 returning *`, [c.id, pts]);
+      await t(`insert into events (business_id, card_id, kind, stamps_delta, note) values ($1,$2,'stamp',0,'welcome bonus')`, [b.id, c.id]);
       return u;
     }
     return c;

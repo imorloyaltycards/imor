@@ -152,6 +152,7 @@ create table if not exists app_secrets (
 -- Added 18 Dec 2026: how often a customer can earn a stamp.
 -- max_stamps_per_day 0 = no daily limit; stamp_gap_minutes = wait between scans (0 = none).
 alter table businesses add column if not exists stamp_gap_minutes int not null default 0;
+alter table businesses add column if not exists welcome_points int not null default 0; -- points cards: head start in points
 
 -- Added 18 Dec 2026: "We miss you" messages and win-back offers.
 alter table cards add column if not exists message text;                       -- latest note from the shop (shown on the pass)
