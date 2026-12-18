@@ -38,7 +38,7 @@ export async function customersByAbsence(businessId: string): Promise<Lapsed[]> 
   }>(
     `select c.id, c.first_name, c.total_visits, c.wallet, c.email_verified, c.messages_opt_out,
             (extract(epoch from now() - c.last_visit_at) / 86400)::float8 as days_away,
-            case when c.total_visits >= 2
+            case when c.total_visits >= 3
                  then (extract(epoch from c.last_visit_at - c.created_at) / 86400 / (c.total_visits - 1))::float8 end as usual_gap,
             exists (select 1 from campaign_recipients r where r.card_id = c.id
                      and r.sent_at > now() - make_interval(days => $2)) as recently_messaged
@@ -131,16 +131,24 @@ export type CampaignResult = {
   message: string;
   offer_text: string | null;
   sent: number;
+  /** Recorded a visit within 14 days of the message (not proof the message caused it). */
   came_back: number;
   offers_used: number;
+  /** The 14-day window hasn't finished yet. */
+  counting: boolean;
 };
+
+/** How long after a message a visit still counts in the results. */
+export const RESULT_WINDOW_DAYS = 14;
 
 export async function campaignResults(businessId: string, limit = 10) {
   return q<CampaignResult>(
     `select c.id, c.created_at, c.message, c.offer_text, c.sent,
-            (select count(*)::int from campaign_recipients r where r.campaign_id = c.id and r.came_back_at is not null) as came_back,
+            (select count(*)::int from campaign_recipients r where r.campaign_id = c.id and r.came_back_at is not null
+                and r.came_back_at <= r.sent_at + make_interval(days => $3)) as came_back,
+            c.created_at > now() - make_interval(days => $3) as counting,
             (select count(*)::int from campaign_recipients r where r.campaign_id = c.id and r.offer_used_at is not null) as offers_used
        from campaigns c where c.business_id = $1 order by c.created_at desc limit $2`,
-    [businessId, limit],
+    [businessId, limit, RESULT_WINDOW_DAYS],
   );
 }

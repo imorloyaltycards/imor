@@ -2,6 +2,7 @@
 
 import { useActionState, useMemo, useState } from "react";
 import { isOverdue } from "@/lib/absence";
+import { giftPhrase, messageFor, MIN_VISITS_FOR_PATTERN, periodLabel, STYLES, type MessageStyle } from "@/lib/winback-copy";
 import { winbackAction } from "../../actions";
 
 type Customer = {
@@ -14,62 +15,69 @@ type Customer = {
   opted_out: boolean;
   recently_messaged: boolean;
 };
-type Result = { id: string; created_at: string; message: string; offer_text: string | null; sent: number; came_back: number; offers_used: number };
+type Result = {
+  id: string;
+  created_at: string;
+  message: string;
+  offer_text: string | null;
+  sent: number;
+  came_back: number;
+  offers_used: number;
+  counting: boolean;
+};
 
-type Props = { shop: string; bonus: string; defaultDays: number; gapDays: number; customers: Customer[]; results: Result[] };
+type Props = {
+  shop: string;
+  kind: string;
+  bonus: string;
+  periods: number[];
+  defaultDays: number;
+  gapDays: number;
+  windowDays: number;
+  customers: Customer[];
+  results: Result[];
+};
 
 const SMART = -1;
-const DURATIONS = [
-  { days: 3, label: "3 days" },
-  { days: 4, label: "4 days" },
-  { days: 7, label: "1 week" },
-  { days: 14, label: "2 weeks" },
-  { days: 21, label: "3 weeks" },
-  { days: 30, label: "1 month" },
-  { days: 60, label: "2 months" },
-];
 const VALID = [
   { days: 7, label: "1 week" },
   { days: 14, label: "2 weeks" },
   { days: 30, label: "1 month" },
 ];
 
-type OfferKind = "none" | "bonus" | "item";
-
 const away = (d: number) => {
   const n = Math.floor(d);
   return n <= 0 ? "today" : n === 1 ? "1 day" : n < 14 ? `${n} days` : n < 60 ? `${Math.round(n / 7)} weeks` : `${Math.round(n / 30)} months`;
 };
 
-function template(shop: string, kind: OfferKind, itemText: string, bonus: string) {
-  if (kind === "none") return `Hi {name}, we miss you at ${shop}! Pop in soon, it would be lovely to see you 😊`;
-  const gift = kind === "bonus" ? (bonus === "+1 bonus stamp" ? "a bonus stamp" : bonus.replace(/^\+/, "")) : itemText ? itemText.toLowerCase() : "a little treat";
-  return `Hi {name}, we miss you at ${shop}! Here's ${gift} on your next visit. See you soon 😊`;
-}
+const chip = (on: boolean) =>
+  `rounded-xl border-2 px-3.5 py-2 font-medium transition ${on ? "border-violet bg-[#f3edfc] text-ink" : "border-line bg-white text-ink-soft hover:border-ink-soft"}`;
 
 export function WinBack(p: Props) {
-  // Pick a sensible default from the shop type, and keep the choice in the list of buttons.
-  const durations = DURATIONS.some((d) => d.days === p.defaultDays)
-    ? DURATIONS
-    : [...DURATIONS, { days: p.defaultDays, label: `${p.defaultDays} days` }].sort((a, b) => a.days - b.days);
   const [days, setDays] = useState(p.defaultDays);
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
   const [showList, setShowList] = useState(false);
-  const [kind, setKind] = useState<OfferKind>("none");
+  const [style, setStyle] = useState<MessageStyle>("friendly");
+  const [offer, setOffer] = useState<"bonus" | "item">("bonus");
   const [itemText, setItemText] = useState("");
   const [valid, setValid] = useState(14);
   const [edited, setEdited] = useState<string | null>(null);
   const [state, action, pending] = useActionState(winbackAction, {});
 
-  const message = edited ?? template(p.shop, kind, itemText, p.bonus);
+  const gift = giftPhrase(offer, p.bonus, itemText);
+  const message = edited ?? messageFor(style, p.shop, p.kind, gift);
+  const withOffer = style === "offer";
 
-  const away_ = useMemo(
+  const matching = useMemo(
     () => p.customers.filter((c) => (days === SMART ? isOverdue(c) : c.days_away >= days)),
     [p.customers, days],
   );
   const canSend = (c: Customer) => !c.opted_out && !c.recently_messaged;
-  const selected = away_.filter((c) => canSend(c) && !unticked.has(c.id));
+  const selected = matching.filter((c) => canSend(c) && !unticked.has(c.id));
+  const cooldown = matching.filter((c) => !c.opted_out && c.recently_messaged).length;
+  const optedOut = matching.filter((c) => c.opted_out).length;
   const first = selected[0]?.first_name ?? "Sam";
+  const patterned = p.customers.filter((c) => c.total_visits >= MIN_VISITS_FOR_PATTERN).length;
 
   const toggle = (id: string) =>
     setUnticked((s) => {
@@ -80,66 +88,58 @@ export function WinBack(p: Props) {
     });
 
   return (
-    <div className="mt-8 grid gap-10 lg:grid-cols-[1fr_360px]">
-      <div className="flex flex-col gap-8">
+    <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="flex flex-col gap-5">
         {/* 1. Who */}
-        <section>
-          <h2 className="label text-base">1. Not been back for…</h2>
-          <div className="flex flex-wrap gap-2">
-            {durations.map((d) => (
-              <button
-                type="button"
-                key={d.days}
-                onClick={() => setDays(d.days)}
-                className={`btn border-2 px-4 ${days === d.days ? "border-violet bg-soft" : "border-line"}`}
-              >
-                {d.label}
+        <section className="panel">
+          <h2 className="font-semibold">1. Not been back for…</h2>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {p.periods.map((d) => (
+              <button type="button" key={d} onClick={() => setDays(d)} className={chip(days === d)} aria-pressed={days === d}>
+                {periodLabel(d)}
               </button>
             ))}
-            <button
-              type="button"
-              onClick={() => setDays(SMART)}
-              className={`btn border-2 px-4 ${days === SMART ? "border-violet bg-soft" : "border-line"}`}
-              title="Customers who are much later than usual for them"
-            >
+            <button type="button" onClick={() => setDays(SMART)} className={chip(days === SMART)} aria-pressed={days === SMART}>
               ✨ Later than usual
             </button>
-            <button type="button" onClick={() => setDays(0)} className={`btn border-2 px-4 ${days === 0 ? "border-violet bg-soft" : "border-line"}`}>
-              Everyone
-            </button>
           </div>
-          {days === SMART && <p className="mt-2 text-sm text-ink-soft">Customers who&apos;ve been away twice as long as they usually leave it.</p>}
+          {days === SMART && (
+            <p className="mt-2 text-sm text-ink-soft">
+              Customers away about twice as long as they usually leave it. Uses each person&apos;s own visits, so only customers with{" "}
+              {MIN_VISITS_FOR_PATTERN}+ visits ({patterned} so far).
+            </p>
+          )}
 
-          <div className="panel mt-5 text-center">
-            <div className="font-display text-6xl font-semibold">{away_.length}</div>
-            <div className="mt-1 text-lg">
-              {days === 0
-                ? `${away_.length === 1 ? "customer has" : "customers have"} visited so far`
-                : `${away_.length === 1 ? "customer hasn't" : "customers haven't"} been back${days === SMART ? " as soon as usual" : ` in ${durations.find((d) => d.days === days)?.label}`}`}
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl bg-cream px-4 py-3">
+            <div className="font-display text-4xl font-semibold leading-none">{selected.length}</div>
+            <div className="min-w-0 flex-1">
+              <div className="font-medium">
+                {selected.length === 1 ? "customer will get it" : "customers will get it"}
+              </div>
+              <div className="text-sm text-ink-soft">
+                {matching.length} not back {days === SMART ? "as soon as usual" : `in ${periodLabel(days)}`}
+                {cooldown > 0 && ` · ${cooldown} messaged in the last ${p.gapDays} days`}
+                {optedOut > 0 && ` · ${optedOut} turned messages off`}
+                {unticked.size > 0 && ` · ${unticked.size} unticked by you`}
+              </div>
             </div>
-            {away_.length > 0 && (
-              <button type="button" onClick={() => setShowList((s) => !s)} className="mt-3 text-violet underline underline-offset-4">
+            {matching.length > 0 && (
+              <button type="button" onClick={() => setShowList((s) => !s)} className="text-sm font-medium text-violet underline underline-offset-4">
                 {showList ? "Hide list" : "See who"}
               </button>
             )}
           </div>
 
           {showList && (
-            <div className="mt-4 overflow-hidden rounded-3xl border border-line bg-paper">
-              {away_.map((c, i) => (
-                <label key={c.id} className={`flex cursor-pointer items-center gap-4 px-5 py-3 ${i ? "border-t border-line" : ""} ${canSend(c) ? "" : "opacity-60"}`}>
-                  <input
-                    type="checkbox"
-                    className="h-6 w-6 accent-violet"
-                    disabled={!canSend(c)}
-                    checked={canSend(c) && !unticked.has(c.id)}
-                    onChange={() => toggle(c.id)}
-                  />
+            <div className="mt-3 max-h-80 overflow-y-auto rounded-2xl border border-line">
+              {matching.map((c, i) => (
+                <label key={c.id} className={`flex cursor-pointer items-center gap-3 px-4 py-2.5 ${i ? "border-t border-line" : ""} ${canSend(c) ? "" : "opacity-60"}`}>
+                  <input type="checkbox" className="h-5 w-5 accent-violet" disabled={!canSend(c)} checked={canSend(c) && !unticked.has(c.id)} onChange={() => toggle(c.id)} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-lg font-medium">{c.first_name}</div>
+                    <div className="truncate font-medium">{c.first_name}</div>
                     <div className="text-sm text-ink-soft">
                       Away {away(c.days_away)}
-                      {c.usual_gap != null && ` · usually every ${away(Math.max(1, c.usual_gap))}`}
+                      {c.usual_gap != null && c.total_visits >= MIN_VISITS_FOR_PATTERN && ` · usually every ${away(Math.max(1, c.usual_gap))}`}
                       {c.opted_out
                         ? " · turned messages off"
                         : c.recently_messaged
@@ -156,99 +156,96 @@ export function WinBack(p: Props) {
         </section>
 
         {/* 2. What */}
-        <section>
-          <h2 className="label text-base">2. What to send</h2>
-          <div className="grid grid-cols-2 gap-3">
-            {(
-              [
-                { id: "none", icon: "👋", title: "Just say hello" },
-                { id: "offer", icon: "🎁", title: "Hello + an offer" },
-              ] as const
-            ).map((o) => {
-              const active = o.id === "none" ? kind === "none" : kind !== "none";
-              return (
-                <button
-                  type="button"
-                  key={o.id}
-                  onClick={() => {
-                    setKind(o.id === "none" ? "none" : kind === "none" ? "bonus" : kind);
-                    setEdited(null);
-                  }}
-                  className={`flex flex-col items-center gap-1 rounded-2xl border-2 p-5 transition ${active ? "border-violet bg-soft shadow-md" : "border-line hover:border-ink-soft"}`}
-                >
-                  <span className="text-4xl">{o.icon}</span>
-                  <span className="text-lg font-semibold">{o.title}</span>
-                </button>
-              );
-            })}
+        <section className="panel">
+          <h2 className="font-semibold">2. Message</h2>
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {STYLES.map((s) => (
+              <button
+                type="button"
+                key={s.id}
+                aria-pressed={style === s.id}
+                onClick={() => {
+                  setStyle(s.id);
+                  setEdited(null);
+                }}
+                className={chip(style === s.id)}
+              >
+                {s.label}
+              </button>
+            ))}
           </div>
 
-          {kind !== "none" && (
-            <div className="mt-4 grid gap-4">
-              <div className="flex gap-2">
-                <button type="button" onClick={() => { setKind("bonus"); setEdited(null); }} className={`btn flex-1 border-2 ${kind === "bonus" ? "border-violet bg-soft" : "border-line"}`}>
+          {withOffer && (
+            <div className="mt-3 grid gap-3 rounded-2xl bg-cream p-3">
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" aria-pressed={offer === "bonus"} onClick={() => { setOffer("bonus"); setEdited(null); }} className={chip(offer === "bonus")}>
                   {p.bonus}
                 </button>
-                <button type="button" onClick={() => { setKind("item"); setEdited(null); }} className={`btn flex-1 border-2 ${kind === "item" ? "border-violet bg-soft" : "border-line"}`}>
+                <button type="button" aria-pressed={offer === "item"} onClick={() => { setOffer("item"); setEdited(null); }} className={chip(offer === "item")}>
                   Something free
                 </button>
               </div>
-              {kind === "item" && (
-                <input
-                  value={itemText}
-                  onChange={(e) => { setItemText(e.target.value); setEdited(null); }}
-                  maxLength={40}
-                  placeholder="e.g. Free cake with your coffee"
-                  className="field"
-                />
+              {offer === "item" && (
+                <label>
+                  <span className="label">What&apos;s free?</span>
+                  <input value={itemText} onChange={(e) => { setItemText(e.target.value); setEdited(null); }} maxLength={40} placeholder="e.g. Free cake with your coffee" className="field" />
+                </label>
               )}
-              <div>
-                <span className="label">Offer lasts</span>
-                <div className="flex gap-2">
-                  {VALID.map((v) => (
-                    <button type="button" key={v.days} onClick={() => setValid(v.days)} className={`btn flex-1 border-2 ${valid === v.days ? "border-violet bg-soft" : "border-line"}`}>
-                      {v.label}
-                    </button>
-                  ))}
-                </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-ink-soft">Offer lasts</span>
+                {VALID.map((v) => (
+                  <button type="button" key={v.days} aria-pressed={valid === v.days} onClick={() => setValid(v.days)} className={`${chip(valid === v.days)} py-1.5 text-sm`}>
+                    {v.label}
+                  </button>
+                ))}
               </div>
             </div>
           )}
 
-          <label className="mt-4 block">
-            <span className="label">Message ({"{name}"} becomes their first name)</span>
-            <textarea value={message} onChange={(e) => setEdited(e.target.value)} maxLength={300} rows={3} className="field" />
+          <label className="mt-3 block">
+            <span className="label">
+              {style === "custom" ? "Write your message" : "Edit if you like"} <span className="font-normal text-ink-soft">({"{name}"} becomes their first name)</span>
+            </span>
+            <textarea
+              value={message}
+              onChange={(e) => setEdited(e.target.value)}
+              maxLength={300}
+              rows={3}
+              placeholder={`Hi {name}, ...`}
+              className="field"
+            />
           </label>
+          <div className="mt-1 text-right text-xs text-ink-soft">{message.length}/300</div>
         </section>
       </div>
 
       {/* Preview + send */}
       <aside className="order-first lg:order-none">
-        <form action={action} className="sticky top-6 flex flex-col gap-4">
-          <div className="rounded-3xl bg-ink p-5 text-white shadow-lg">
-            <div className="text-xs uppercase tracking-[0.18em] text-white/60">What they see on their phone</div>
-            <div className="mt-3 rounded-2xl bg-white/15 p-4 backdrop-blur">
+        <form action={action} className="flex flex-col gap-3 lg:sticky lg:top-4">
+          <div className="rounded-3xl bg-plum p-4 text-white shadow-lg">
+            <div className="text-xs uppercase tracking-[0.18em] text-white/60">Preview on their phone</div>
+            <div className="mt-2 rounded-2xl bg-white/15 p-3.5 backdrop-blur">
               <div className="text-sm font-semibold">{p.shop}</div>
-              <div className="mt-1">{message.replaceAll("{name}", first)}</div>
-              {kind !== "none" && (
+              <div className="mt-1 whitespace-pre-line">{message ? message.replaceAll("{name}", first) : "Your message will appear here."}</div>
+              {withOffer && (
                 <div className="mt-2 font-semibold text-gold">
-                  🎁 {kind === "bonus" ? p.bonus : itemText || "Your offer"} · {VALID.find((v) => v.days === valid)?.label}
+                  🎁 {offer === "bonus" ? p.bonus : itemText || "Your offer"} · {VALID.find((v) => v.days === valid)?.label}
                 </div>
               )}
             </div>
           </div>
           <input type="hidden" name="card_ids" value={selected.map((c) => c.id).join(",")} />
           <input type="hidden" name="message" value={message} />
-          <input type="hidden" name="offer" value={kind} />
+          <input type="hidden" name="offer" value={withOffer ? offer : "none"} />
           <input type="hidden" name="offer_text" value={itemText} />
           <input type="hidden" name="days" value={valid} />
           {state.error && <p className="text-center text-bad">{state.error}</p>}
           {state.ok && <p className="text-center font-medium text-good">✓ {state.ok}</p>}
-          <button disabled={pending || selected.length === 0} className="btn-primary w-full py-5 text-xl disabled:opacity-50">
-            {pending ? "Sending…" : selected.length ? `💌 Send to ${selected.length}` : "Nobody to send to"}
+          <button disabled={pending || selected.length === 0 || !message.trim()} className="btn-primary w-full py-4 text-lg disabled:opacity-50">
+            {pending ? "Sending…" : selected.length ? `💌 Send to ${selected.length} ${selected.length === 1 ? "customer" : "customers"}` : "Nobody to send to"}
           </button>
-          <p className="text-center text-sm text-ink-soft">
-            Free: arrives on their Wallet card (and by email if they gave one). Each customer gets at most one every {p.gapDays} days.
+          <p className="text-center text-xs text-ink-soft">
+            Free. Arrives on their Wallet card, and by email only if they said yes to offers. Nobody gets more than one every {p.gapDays} days.
           </p>
         </form>
       </aside>
@@ -256,35 +253,40 @@ export function WinBack(p: Props) {
       {/* Results */}
       {p.results.length > 0 && (
         <section className="lg:col-span-2">
-          <h2 className="label text-base">Did it work?</h2>
-          <div className="overflow-hidden rounded-3xl border border-line bg-paper">
-            {p.results.map((r, i) => (
-              <div key={r.id} className={`flex flex-wrap items-center gap-4 px-5 py-4 ${i ? "border-t border-line" : ""}`}>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm text-ink-soft">
-                    {new Date(r.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
-                    {r.offer_text && ` · 🎁 ${r.offer_text}`}
-                  </div>
-                  <div className="truncate">{r.message.replaceAll("{name}", "…")}</div>
-                </div>
-                <div className="flex gap-5 text-center">
-                  <div>
-                    <div className="font-display text-2xl font-semibold">{r.sent}</div>
-                    <div className="text-xs text-ink-soft">sent</div>
-                  </div>
-                  <div>
-                    <div className="font-display text-2xl font-semibold text-good">{r.came_back}</div>
-                    <div className="text-xs text-ink-soft">came back</div>
-                  </div>
-                  {r.offer_text && (
-                    <div>
-                      <div className="font-display text-2xl font-semibold">{r.offers_used}</div>
-                      <div className="text-xs text-ink-soft">used offer</div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
+          <h2 className="font-display text-xl font-semibold">Results</h2>
+          <p className="text-sm text-ink-soft">
+            Customers who recorded a visit within {p.windowDays} days of a message. They may have come in anyway, so treat this as a guide, not proof.
+          </p>
+          <div className="mt-3 overflow-x-auto rounded-3xl border border-line bg-paper">
+            <table className="w-full min-w-[560px] text-left">
+              <thead className="text-sm text-ink-soft">
+                <tr>
+                  <th className="px-4 py-2.5 font-medium">Sent</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Contacted</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Visited within {p.windowDays} days</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Return rate</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Offers used</th>
+                </tr>
+              </thead>
+              <tbody>
+                {p.results.map((r) => (
+                  <tr key={r.id} className="border-t border-line align-top">
+                    <td className="max-w-[260px] px-4 py-2.5">
+                      <div className="text-sm text-ink-soft">
+                        {new Date(r.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+                        {r.offer_text && ` · 🎁 ${r.offer_text}`}
+                        {r.counting && " · still counting"}
+                      </div>
+                      <div className="truncate">{r.message.replaceAll("{name}", "…")}</div>
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{r.sent}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{r.came_back}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{r.sent ? `${Math.round((r.came_back / r.sent) * 100)}%` : "–"}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{r.offer_text ? r.offers_used : "–"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </section>
       )}

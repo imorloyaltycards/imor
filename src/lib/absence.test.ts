@@ -11,3 +11,10 @@ describe("later than usual", () => {
     expect(isOverdue({ days_away: 100, usual_gap: null })).toBe(false);
   });
 });
+
+describe("later than usual needs a pattern", () => {
+  it("ignores customers with fewer than 3 visits", () => {
+    expect(isOverdue({ days_away: 100, usual_gap: 5, total_visits: 2 })).toBe(false);
+    expect(isOverdue({ days_away: 100, usual_gap: 5, total_visits: 3 })).toBe(true);
+  });
+});
