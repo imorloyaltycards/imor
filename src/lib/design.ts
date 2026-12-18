@@ -83,6 +83,8 @@ export const STAMP_ICONS = [
   { id: "car", label: "Car" },
   { id: "star", label: "Star" },
   { id: "heart", label: "Heart" },
+  { id: "bag", label: "Shopping bag" },
+  { id: "dumbbell", label: "Dumbbell" },
 ] as const;
 
 export type StampIconId = (typeof STAMP_ICONS)[number]["id"];
@@ -97,6 +99,8 @@ export const DEFAULT_STAMP_ICON: Record<string, StampIconId> = {
   massage: "lotus",
   drycleaner: "suit",
   carwash: "car",
+  retail: "bag",
+  fitness: "dumbbell",
   other: "imor",
 };
 

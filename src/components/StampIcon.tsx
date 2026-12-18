@@ -124,6 +124,25 @@ export function StampIcon({ id, color, cut, size = 24 }: { id: StampIconId; colo
           <path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z" fill={color} />
         </svg>
       );
+    case "bag":
+      return (
+        <svg {...s}>
+          <path d="M8 9.5V7a4 4 0 0 1 8 0v2.5" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" />
+          <path d="M4.5 9h15l-1.2 12H5.7z" fill={color} />
+          <circle cx="9" cy="12.5" r="1" fill={cut} />
+          <circle cx="15" cy="12.5" r="1" fill={cut} />
+        </svg>
+      );
+    case "dumbbell":
+      return (
+        <svg {...s}>
+          <rect x="2" y="9" width="3" height="6" rx="1" fill={color} />
+          <rect x="5" y="6.5" width="3.5" height="11" rx="1.2" fill={color} />
+          <rect x="8.5" y="10.8" width="7" height="2.4" fill={color} />
+          <rect x="15.5" y="6.5" width="3.5" height="11" rx="1.2" fill={color} />
+          <rect x="19" y="9" width="3" height="6" rx="1" fill={color} />
+        </svg>
+      );
     case "heart":
       return (
         <svg {...s}>

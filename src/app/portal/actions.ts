@@ -71,11 +71,11 @@ export async function createBusiness(
   const name = String(fd.get("business_name") ?? "")
     .trim()
     .slice(0, 60);
-  const kind =
-    (String(fd.get("kind") ?? "cafe") as Kind) in KINDS
-      ? (String(fd.get("kind")) as Kind)
-      : "cafe";
-  if (!name) return { error: "What's your shop called?" };
+  const rawKind = String(fd.get("kind") ?? "");
+  if (!name) return { error: "What's your business called?" };
+  if (!(rawKind in KINDS))
+    return { error: "Pick the type of business you run." };
+  const kind = rawKind as Kind;
   const preset = KINDS[kind];
   const theme = THEMES.find((t) => t.id === preset.theme)!;
   const slug = await uniqueSlug(name);

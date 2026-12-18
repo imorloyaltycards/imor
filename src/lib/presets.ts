@@ -15,15 +15,17 @@ export const THEMES = [
 ] as const;
 
 export const KINDS = {
-  cafe: { label: "Cafe", icon: "☕", reward: "Free coffee", stamps: 10, theme: "espresso", perDay: 3, gap: 30, missDays: 4 },
-  restaurant: { label: "Restaurant", icon: "🍽️", reward: "Free dessert", stamps: 5, theme: "bordeaux", perDay: 1, gap: 0, missDays: 21 },
-  barber: { label: "Barber", icon: "💈", reward: "Free haircut", stamps: 8, theme: "midnight", perDay: 1, gap: 0, missDays: 30 },
+  cafe: { label: "Café", hint: "Coffee, bakery, desserts", icon: "☕", reward: "Free coffee", stamps: 10, theme: "espresso", perDay: 3, gap: 30, missDays: 4 },
+  restaurant: { label: "Restaurant", hint: "Including takeaways", icon: "🍽️", reward: "Free dessert", stamps: 5, theme: "bordeaux", perDay: 1, gap: 0, missDays: 21 },
+  barber: { label: "Barber", hint: "Barbers and hair salons", icon: "💈", reward: "Free haircut", stamps: 8, theme: "midnight", perDay: 1, gap: 0, missDays: 30 },
   nails: { label: "Nail bar", icon: "💅", reward: "Free nail art", stamps: 6, theme: "blush", perDay: 1, gap: 0, missDays: 30 },
   beauty: { label: "Beauty salon", icon: "💆", reward: "£10 off your next visit", stamps: 6, theme: "bordeaux", perDay: 1, gap: 0, missDays: 30 },
   massage: { label: "Massage & spa", icon: "🪷", reward: "Free 15-minute upgrade", stamps: 6, theme: "sage", perDay: 1, gap: 0, missDays: 30 },
   drycleaner: { label: "Dry cleaner", icon: "👔", reward: "Free shirt clean", stamps: 10, theme: "ocean", perDay: 1, gap: 0, missDays: 21 },
   carwash: { label: "Car wash", icon: "🚗", reward: "Free wash", stamps: 8, theme: "ocean", perDay: 1, gap: 0, missDays: 30 },
-  other: { label: "Something else", icon: "✨", reward: "Free treat", stamps: 10, theme: "sage", perDay: 1, gap: 0, missDays: 30 },
+  retail: { label: "Retail shop", icon: "🛍️", reward: "£5 off your next visit", stamps: 10, theme: "midnight", perDay: 1, gap: 0, missDays: 30 },
+  fitness: { label: "Leisure & fitness", icon: "🏋️", reward: "Free class", stamps: 10, theme: "ocean", perDay: 1, gap: 0, missDays: 14 },
+  other: { label: "Other business", icon: "✨", reward: "Free treat", stamps: 10, theme: "sage", perDay: 1, gap: 0, missDays: 30 },
 } as const;
 
 export type Kind = keyof typeof KINDS;
@@ -41,6 +43,8 @@ export const REWARD_PRESETS = {
   massage: ["Free 15-minute upgrade", "Free aromatherapy oils", "£10 off your next visit"],
   drycleaner: ["Free shirt clean", "Free tie clean", "Free button repair", "Next suit clean on us"],
   carwash: ["Free tyre shine", "Free wax", "Free interior vacuum", "Free premium upgrade"],
+  retail: ["£5 off your next visit", "10% off today", "Free gift wrap"],
+  fitness: ["Free class", "Free guest pass", "Free drink from the bar"],
   other: ["Free treat", "£5 off your next visit"],
 } as const;
 
@@ -54,6 +58,8 @@ export const SECOND_VISIT_PRESETS = {
   massage: "Free aromatherapy oils",
   drycleaner: "Free shirt clean",
   carwash: "Free tyre shine",
+  retail: "£5 off your next visit",
+  fitness: "Free guest pass",
   other: "Free treat",
 } as const;
 
@@ -67,6 +73,8 @@ export const BIRTHDAY_PRESETS = {
   massage: "Free 15-minute upgrade",
   drycleaner: "Free shirt clean",
   carwash: "Free wax",
+  retail: "Birthday gift",
+  fitness: "Free birthday class",
   other: "Birthday treat",
 } as const;
 
@@ -80,5 +88,7 @@ export const REFERRAL_PRESETS = {
   massage: "Free 15-minute upgrade",
   drycleaner: "Free shirt cleaning",
   carwash: "Free premium wash upgrade",
+  retail: "£5 off your next visit",
+  fitness: "Free class for you both",
   other: "Free treat",
 } as const;
