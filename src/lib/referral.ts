@@ -4,6 +4,7 @@ import { one, q, tx, type Q } from "./db";
 import type { Business, Card } from "./store";
 import { issueReward, rewardSettings, type Reward } from "./rewards";
 import { hasFeature } from "./plan";
+import { phoneVerification } from "./platform";
 
 /**
  * Refer a friend (Asif, 18 Dec 2026): optional, Premium, off by default.
@@ -22,6 +23,8 @@ import { hasFeature } from "./plan";
  * - If the friend later verifies an email that another card here already uses, it doesn't count (existing customer).
  * - The referrer must have visited at least once, and gets at most N referral rewards a month (owner sets N).
  * - Lots of joins through one link get flagged to the owner.
+ * - The friend's mobile can't match the referrer's or any existing card here (unverified, so a soft check only).
+ * - Once mobile verification is switched on (platform), rewards wait until both numbers are verified.
  * Honest limit: without the till, iMor can't tell a brand-new customer from a regular who never had a card.
  */
 
@@ -51,8 +54,10 @@ export const referralsOn = (b: Business) => hasFeature(b, "referrals") && reward
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** Decide at join time whether this referral can count later. */
-export function referralAtJoin(b: Business, referrer: Card | null, deviceId: string | null, friendName: string) {
+export function referralAtJoin(b: Business, referrer: Card | null, deviceId: string | null, friendName: string, phoneTaken = false, phone: string | null = null) {
   if (!referrer || !referralsOn(b)) return { referredBy: null, state: null };
+  if (phone && referrer.phone === phone) return { referredBy: referrer.id, state: "refused:same_phone" };
+  if (phoneTaken) return { referredBy: referrer.id, state: "refused:existing_customer" };
   if (deviceId && referrer.device_id && deviceId === referrer.device_id) return { referredBy: referrer.id, state: "refused:same_phone" };
   if (sameName(friendName, referrer.first_name)) return { referredBy: referrer.id, state: "refused:same_name" };
   return { referredBy: referrer.id, state: "pending" };
@@ -99,6 +104,8 @@ export type ReferralOutcome = { referrer: Card; referrerReward: Reward; friendRe
 
 async function give(t: Q, b: Business, friend: Card, referrer: Card, actor: { staffId: string | null; owner: boolean }): Promise<ReferralOutcome> {
   const s = rewardSettings(b).referral;
+  // Once mobile verification is switched on, referral rewards wait until both numbers are verified.
+  if ((await phoneVerification(t)).enabled && !(friend.phone_verified && referrer.phone_verified)) return null;
   if ((await rewardedThisMonth(t, referrer.id)) >= s.monthlyCap) {
     await t("update cards set referral_state = 'refused:monthly_cap' where id = $1", [friend.id]);
     return null;
@@ -196,5 +203,5 @@ export const REFERRAL_STATE_LABEL: Record<string, string> = {
   "refused:same_phone": "Same phone as the inviter",
   "refused:same_name": "Same name as the inviter",
   "refused:monthly_cap": "Inviter hit the monthly limit",
-  "refused:existing_customer": "Already a customer (same email)",
+  "refused:existing_customer": "Already a customer (same mobile or email)",
 };

@@ -27,6 +27,7 @@ export const ALERT_LABEL: Record<string, string> = {
   undo_many: "Lots of undos",
   extras_high: "Lots of +1 extra stamps",
   referral_many: "Lots of joins through one invite link",
+  phone_duplicate: "Same mobile number on two cards",
 };
 
 export type Alert = {

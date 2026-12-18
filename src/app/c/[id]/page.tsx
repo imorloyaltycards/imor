@@ -10,7 +10,9 @@ import { LoyaltyCard } from "@/components/LoyaltyCard";
 import { LiveQr } from "@/components/LiveQr";
 import { PoweredBy } from "@/components/PoweredBy";
 import { CodeForm } from "@/components/CodeForm";
-import { messagesAction, protectAction } from "./actions";
+import { addPhoneAction, messagesAction, protectAction, snoozeVerifyAction } from "./actions";
+import { shouldPromptVerify } from "@/lib/phone-verify";
+import Link from "next/link";
 import { referralsOn, refCodeFor } from "@/lib/referral";
 import { ShareInvite } from "./ShareInvite";
 import { track } from "@/lib/metrics";
@@ -36,6 +38,7 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
   const inviteOn = referralsOn(b) && card.total_visits >= 1;
   const invite = inviteOn ? `${appUrl()}/${b.slug}?r=${await refCodeFor(card)}` : null;
   const ref = rewardSettings(b).referral;
+  const promptVerify = await shouldPromptVerify(card);
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center px-6 pb-12 pt-8">
@@ -43,6 +46,29 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
         <div className="mb-6 w-full rounded-2xl bg-good/10 px-5 py-3 text-center text-lg font-medium text-good">
           Welcome, {card.first_name}! Your card is ready.
         </div>
+      )}
+
+      {sp.verified && (
+        <div className="mb-6 w-full rounded-2xl bg-good/10 px-5 py-3 text-center text-lg font-medium text-good">✓ Your number is verified.</div>
+      )}
+
+      {promptVerify && (
+        <section className="mb-6 w-full rounded-3xl border border-line bg-paper p-6 text-center">
+          <div className="text-4xl" aria-hidden>
+            🛡️
+          </div>
+          <h2 className="mt-2 font-display text-2xl font-semibold">Let&apos;s keep your rewards safe</h2>
+          <p className="mt-2">
+            Hi {card.first_name}! Verify your mobile number to protect your card and get your rewards back if you change phones.
+          </p>
+          <p className="mt-3 rounded-2xl bg-good/10 px-4 py-2 font-medium text-good">All your stamps and rewards are safe.</p>
+          <Link href={`/c/${card.id}/verify`} className="btn-primary mt-4 w-full py-4 text-lg">
+            Verify my number
+          </Link>
+          <form action={snoozeVerifyAction.bind(null, card.id)}>
+            <button className="mt-3 text-ink-soft underline underline-offset-4">Remind me later</button>
+          </form>
+        </section>
       )}
 
       {sp.emails === "off" && (
@@ -128,6 +154,18 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
             cta="Protect my stamps"
             consentLabel={`Happy to get the odd offer from ${b.name} by email (optional)`}
           />
+        </section>
+      )}
+
+      {!card.phone && (
+        <section className="panel mt-10 w-full">
+          <h2 className="font-display text-xl font-semibold">Add your mobile</h2>
+          <p className="mb-4 mt-1 text-ink-soft">So your card is yours, and you can get it back if you change phones.</p>
+          <form action={addPhoneAction.bind(null, card.id)} className="flex flex-col gap-3">
+            <input name="phone" type="tel" inputMode="tel" autoComplete="tel" required maxLength={20} placeholder="07700 900123" className="field text-center text-xl" />
+            {sp.e === "phone" && <p className="text-center text-bad">Please enter a UK mobile number, like 07700 900123.</p>}
+            <button className="btn-primary py-4 text-lg">Save my number</button>
+          </form>
         </section>
       )}
 

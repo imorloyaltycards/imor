@@ -66,6 +66,14 @@ export type Card = {
   referred_by: string | null;
   referral_state: string | null;
   device_id: string | null;
+  phone: string | null;
+  phone_verified: boolean;
+  phone_verified_at: string | Date | null;
+  phone_verify_method: string | null;
+  verify_snoozed_until: string | Date | null;
+  birthday_day: number | null;
+  birthday_month: number | null;
+  customer_id: string | null;
   created_at: string | Date;
   updated_at: string | Date;
 };
@@ -142,14 +150,14 @@ export async function customerCount(businessId: string) {
 export async function createCard(
   b: Business,
   firstName: string,
-  opts: { referredBy?: string | null; referralState?: string | null; deviceId?: string | null } = {},
+  opts: { referredBy?: string | null; referralState?: string | null; deviceId?: string | null; phone?: string | null; marketing?: boolean } = {},
 ): Promise<Card> {
   const name = firstName.trim().replace(/\s+/g, " ").slice(0, 30);
   const card = await tx(async (t) => {
     const [c] = await t<Card>(
-      `insert into cards (business_id, code, totp_secret, first_name, referred_by, referral_state, device_id)
-       values ($1, $2, $3, $4, $5, $6, $7) returning *`,
-      [b.id, newCardCode(), newTotpSecret(), name, opts.referredBy ?? null, opts.referralState ?? null, opts.deviceId ?? null],
+      `insert into cards (business_id, code, totp_secret, first_name, referred_by, referral_state, device_id, phone, marketing_ok)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning *`,
+      [b.id, newCardCode(), newTotpSecret(), name, opts.referredBy ?? null, opts.referralState ?? null, opts.deviceId ?? null, opts.phone ?? null, Boolean(opts.marketing)],
     );
     await t(`insert into events (business_id, card_id, kind) values ($1, $2, 'join')`, [b.id, c.id]);
     if (b.welcome_stamps > 0) {

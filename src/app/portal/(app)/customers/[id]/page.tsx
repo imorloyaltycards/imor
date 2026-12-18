@@ -7,6 +7,7 @@ import { getCard } from "@/lib/store";
 import { rewardLine, rewardSettings, type Reward } from "@/lib/rewards";
 import { cancelTreatAction, ownerReverseAction } from "../../../actions";
 import { missDaysOf } from "@/lib/dashboard";
+import { prettyUkMobile } from "@/lib/phone";
 import { SendTreat } from "./SendTreat";
 
 export const metadata = { title: "Customer" };
@@ -110,8 +111,13 @@ export default async function CustomerPage({ params }: PageProps<"/portal/custom
           <p className="text-ink-soft">
             Customer since {new Date(c.created_at).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "Europe/London" })}
             {c.wallet ? ` · ${c.wallet === "apple" ? "Apple" : "Google"} Wallet` : ""}
-            {c.marketing_ok && c.email_verified ? " · happy to get emails" : ""}
+            {c.marketing_ok ? " · happy to get offers" : ""}
           </p>
+          {c.phone && (
+            <p className="text-ink-soft">
+              📱 {prettyUkMobile(c.phone)} {c.phone_verified ? "✓ verified" : "(not verified)"}
+            </p>
+          )}
           <span className={`mt-1 inline-block rounded-full px-3 py-0.5 text-sm font-semibold ${label.cls}`}>{label.t}</span>
         </div>
       </div>

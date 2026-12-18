@@ -1,6 +1,7 @@
 "use server";
 
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { getBusiness, getBusinessBySlug, getCard } from "@/lib/store";
 import { checkCode, sendCode } from "@/lib/recovery";
 
@@ -56,4 +57,39 @@ export async function messagesAction(cardId: string, optOut: boolean) {
   const { revalidatePath } = await import("next/cache");
   await setOptOut(cardId, optOut);
   revalidatePath(`/c/${cardId}`);
+}
+
+// ---------- Mobile number ----------
+
+/** Cards made before we asked for a mobile can add one (once; changing it later needs verification). */
+export async function addPhoneAction(cardId: string, fd: FormData) {
+  const { normaliseUkMobile } = await import("@/lib/phone");
+  const { q } = await import("@/lib/db");
+  const phone = normaliseUkMobile(fd.get("phone"));
+  if (!phone) redirect(`/c/${cardId}?e=phone`);
+  await q("update cards set phone = $2 where id = $1 and phone is null", [cardId, phone]);
+  redirect(`/c/${cardId}`);
+}
+
+export async function snoozeVerifyAction(cardId: string) {
+  const { q } = await import("@/lib/db");
+  await q("update cards set verify_snoozed_until = now() + interval '7 days' where id = $1", [cardId]);
+  redirect(`/c/${cardId}`);
+}
+
+export async function sendPhoneCodeAction(cardId: string) {
+  const card = await getCard(cardId);
+  if (!card) redirect("/");
+  const b = (await getBusiness(card.business_id))!;
+  const { sendPhoneCode } = await import("@/lib/phone-verify");
+  const r = await sendPhoneCode(b, card);
+  redirect(r.ok ? `/c/${cardId}/verify?sent=1` : `/c/${cardId}/verify?e=send`);
+}
+
+export async function checkPhoneCodeAction(cardId: string, fd: FormData) {
+  const card = await getCard(cardId);
+  if (!card) redirect("/");
+  const { checkPhoneCode } = await import("@/lib/phone-verify");
+  const ok = await checkPhoneCode(card, String(fd.get("code") ?? ""));
+  redirect(ok ? `/c/${cardId}?verified=1` : `/c/${cardId}/verify?sent=1&e=code`);
 }

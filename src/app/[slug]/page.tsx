@@ -9,6 +9,9 @@ import { LoyaltyCard } from "@/components/LoyaltyCard";
 import { track } from "@/lib/metrics";
 import { findReferrer, flagBusyLink, referralAtJoin, referralsOn } from "@/lib/referral";
 import crypto from "node:crypto";
+import { one, q } from "@/lib/db";
+import { normaliseUkMobile } from "@/lib/phone";
+import { phoneVerification } from "@/lib/platform";
 
 /** Customer join page: the counter QR code points here. First name only, one button. */
 
@@ -19,7 +22,9 @@ export async function generateMetadata({ params }: PageProps<"/[slug]">): Promis
 
 export default async function JoinPage({ params, searchParams }: PageProps<"/[slug]">) {
   const { slug } = await params;
-  const ref = (await searchParams).r;
+  const sp = await searchParams;
+  const ref = sp.r;
+  const badPhone = sp.e === "phone";
   await learnAppUrl();
   const b = await getBusinessBySlug(slug);
   if (!b) notFound();
@@ -35,8 +40,12 @@ export default async function JoinPage({ params, searchParams }: PageProps<"/[sl
   async function join(formData: FormData) {
     "use server";
     const name = String(formData.get("first_name") ?? "").trim();
+    const phone = normaliseUkMobile(formData.get("phone"));
+    const r0 = formData.get("r");
+    const back = `/${slug}?e=phone${typeof r0 === "string" && /^[a-z2-9]{8}$/.test(r0) ? `&r=${r0}` : ""}`;
     const biz = await getBusinessBySlug(slug);
     if (!biz || !name) redirect(`/${slug}`);
+    if (!phone) redirect(back);
     const st = await joinStatus(biz);
     if (!st.ok) redirect(`/${slug}`);
     // A random id for this phone, so a referral from the same phone doesn't count.
@@ -47,9 +56,26 @@ export default async function JoinPage({ params, searchParams }: PageProps<"/[sl
       jar.set("imor_dev", deviceId, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 60 * 24 * 400, path: "/" });
     }
     const referrer = await findReferrer(biz, formData.get("r"));
-    const r = referralAtJoin(biz, referrer, deviceId, name);
-    const card = await createCard(biz, name, { referredBy: r.referredBy, referralState: r.state, deviceId });
+    // Same number already on a card here? Unverified, so never merge: make the card, flag it for the owner.
+    const dup = await one<{ id: string; first_name: string }>(
+      "select id, first_name from cards where business_id = $1 and phone = $2 order by created_at limit 1",
+      [biz.id, phone],
+    );
+    const r = referralAtJoin(biz, referrer, deviceId, name, Boolean(dup), phone);
+    const card = await createCard(biz, name, {
+      referredBy: r.referredBy,
+      referralState: r.state,
+      deviceId,
+      phone,
+      marketing: formData.get("marketing") === "1",
+    });
     if (referrer && r.referredBy) await flagBusyLink(biz, referrer);
+    if (dup)
+      await q(
+        `insert into alerts (business_id, kind, key, card_id, detail) values ($1, 'phone_duplicate', $2, $3, $4)
+         on conflict (business_id, key) do nothing`,
+        [biz.id, `phone_duplicate:${card.id}`, card.id, `${name} joined with the same mobile number as ${dup.first_name}'s card. Could be a second card or a shared phone.`],
+      );
     jar.set(`imor_card_${biz.id}`, card.id, {
       httpOnly: true,
       sameSite: "lax",
@@ -57,7 +83,8 @@ export default async function JoinPage({ params, searchParams }: PageProps<"/[sl
       maxAge: 60 * 60 * 24 * 400,
       path: "/",
     });
-    redirect(`/c/${card.id}?new=1`);
+    // When mobile verification is switched on (platform), new customers verify straight after joining.
+    redirect((await phoneVerification()).enabled ? `/c/${card.id}/verify?new=1` : `/c/${card.id}?new=1`);
   }
 
   return (
@@ -94,6 +121,29 @@ export default async function JoinPage({ params, searchParams }: PageProps<"/[sl
             placeholder="Your first name"
             className="field text-center text-xl"
           />
+          <label htmlFor="phone" className="sr-only">
+            Your mobile number
+          </label>
+          <input
+            id="phone"
+            name="phone"
+            required
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            maxLength={20}
+            pattern="[\s()+0-9\-]{10,20}"
+            placeholder="Mobile number"
+            aria-describedby="phone-help"
+            className={`field text-center text-xl ${badPhone ? "border-bad" : ""}`}
+          />
+          <p id="phone-help" className={`-mt-2 text-center text-sm ${badPhone ? "font-medium text-bad" : "text-ink-soft"}`}>
+            {badPhone ? "Please enter a UK mobile number, like 07700 900123." : "So your card is yours, and you can get it back on a new phone."}
+          </p>
+          <label className="flex items-start gap-3 rounded-2xl px-1 text-left">
+            <input type="checkbox" name="marketing" value="1" className="mt-1 h-6 w-6 shrink-0 accent-violet" />
+            <span className="text-ink-soft">Send me the odd offer from {b.name} (optional)</span>
+          </label>
           <button className="btn-primary w-full py-5 text-xl">Get my card</button>
           <p className="text-center text-sm text-ink-soft">No app. No password. Free.</p>
         </form>

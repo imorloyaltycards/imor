@@ -21,11 +21,13 @@ export default function PrivacyPage() {
       <p>The shop you joined decides how its loyalty scheme works. The shop is the controller of your information, and iMor processes it for them.</p>
       <ul>
         <li>Your first name, so staff can greet you and check the card is yours.</li>
+        <li>Your mobile number, so your card is yours, to spot duplicate cards and misuse, and to help you get your card back on a new phone. We may later send you a one-time code by text or WhatsApp to confirm the number. We don&apos;t use it for marketing unless you say yes.</li>
+        <li>Whether you&apos;d like the odd offer from the shop (optional, and you can change your mind on your card page).</li>
         <li>Your email address, only if you choose to add it, so you can get your card back on a new phone.</li>
         <li>Your stamps, points, rewards and the dates of your visits.</li>
         <li>A card number and, if you add the card to your phone, a technical link to Apple Wallet or Google Wallet so your card can update.</li>
       </ul>
-      <p>We don&apos;t ask for your surname, phone number, address or payment details, and we don&apos;t sell your information or use it for advertising.</p>
+      <p>We don&apos;t ask for your surname, address, age or payment details, and we don&apos;t sell your information or use it for advertising.</p>
 
       <h2>If you run a business on iMor</h2>
       <ul>
@@ -44,7 +46,8 @@ export default function PrivacyPage() {
       <ul>
         <li>Google Cloud and Supabase host the service and database in London, UK.</li>
         <li>Google Wallet and Apple Wallet, if you add your card to your phone.</li>
-        <li>An email provider, only to send sign-in or recovery codes.</li>
+        <li>An email provider, to send sign-in or recovery codes, and offers only if you said yes.</li>
+        <li>A text or WhatsApp provider, only to send one-time codes, once we switch number checks on.</li>
         <li>Stripe, for business subscriptions.</li>
       </ul>
 

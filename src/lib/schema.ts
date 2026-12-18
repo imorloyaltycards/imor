@@ -260,6 +260,45 @@ alter table cards add column if not exists referred_by uuid references cards(id)
 alter table cards add column if not exists referral_state text;           -- pending | rewarded | refused:<why>
 alter table cards add column if not exists device_id text;                -- random id of the phone that joined
 alter table rewards drop constraint if exists rewards_source_check;
-alter table rewards add constraint rewards_source_check check (source in ('personal','welcome_back','surprise','birthday','referral')); -- '2026-11' = November report sent
+alter table rewards add constraint rewards_source_check check (source in ('personal','welcome_back','surprise','birthday','referral'));
+
+-- Added 18 Dec 2026: customer mobile number (Asif). Join = first name + mobile. Stored UNVERIFIED for the pilot;
+-- verification (SMS/WhatsApp one-time code) is built but switched off at platform level.
+-- cards.id stays the permanent customer ID for this shop, never tied to the number.
+-- Never merge cards or move rewards because two cards share an unverified number.
+alter table cards add column if not exists phone text;                 -- E.164, e.g. +447700900123
+alter table cards add column if not exists phone_verified boolean not null default false;
+alter table cards add column if not exists phone_verified_at timestamptz;
+alter table cards add column if not exists phone_verify_method text check (phone_verify_method in ('sms','whatsapp'));
+alter table cards add column if not exists verify_snoozed_until timestamptz; -- "Remind me later"
+alter table cards add column if not exists birthday_day int check (birthday_day between 1 and 31);
+alter table cards add column if not exists birthday_month int check (birthday_month between 1 and 12);
+create index if not exists cards_phone_idx on cards(business_id, phone);
+-- Prepared, NOT used yet: one iMor identity across shops, linked only after the number is verified.
+-- Each shop's card (stamps, visits, consent) stays separate; the shop only ever sees its own card.
+create table if not exists customers (
+  id                uuid primary key default gen_random_uuid(),
+  phone             text not null unique,           -- verified E.164 only
+  phone_verified_at timestamptz not null,
+  created_at        timestamptz not null default now()
+);
+alter table cards add column if not exists customer_id uuid references customers(id) on delete set null;
+create table if not exists phone_codes (
+  id         uuid primary key default gen_random_uuid(),
+  card_id    uuid not null references cards(id) on delete cascade,
+  phone      text not null,
+  channel    text not null check (channel in ('sms','whatsapp')),
+  code_hash  text not null,
+  attempts   int not null default 0,
+  expires_at timestamptz not null,
+  used       boolean not null default false
+);
+-- Platform-wide switches (super-admin only), e.g. phone_verification.
+create table if not exists platform_settings (
+  key        text primary key,
+  value      jsonb not null,
+  updated_at timestamptz not null default now(),
+  updated_by text
+); -- '2026-11' = November report sent
 create index if not exists events_business_kind_idx on events(business_id, kind, created_at);
 `;

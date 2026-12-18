@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { one, q } from "@/lib/db";
 import { RESERVED_SLUGS } from "@/lib/presets";
 import { hasFeature, onTrial, premiumGranted } from "@/lib/plan";
+import { phoneVerification, setPhoneVerification, textProviderReady } from "@/lib/platform";
 import { getOwner, isAdminEmail } from "@/lib/session";
 import { effectiveStatus, slugify, type Business } from "@/lib/store";
 
@@ -66,8 +67,27 @@ async function saveDeal(businessId: string, fd: FormData) {
   revalidatePath("/admin");
 }
 
+async function saveVerification(fd: FormData) {
+  "use server";
+  const admin = await requireAdmin();
+  const cur = await phoneVerification();
+  const enabled = fd.get("enabled") === "1";
+  await setPhoneVerification(
+    {
+      enabled,
+      channel: fd.get("channel") === "whatsapp" ? "whatsapp" : "sms",
+      transitionDays: [60, 90].includes(Number(fd.get("transitionDays"))) ? Number(fd.get("transitionDays")) : 90,
+      enabledAt: enabled ? (cur.enabledAt ?? new Date().toISOString()) : null,
+    },
+    admin.email,
+  );
+  revalidatePath("/admin");
+}
+
 export default async function AdminPage() {
   await requireAdmin();
+  const pv = await phoneVerification();
+  const provider = textProviderReady();
   const shops = await q<
     Business & {
       customers: number;
@@ -110,6 +130,40 @@ export default async function AdminPage() {
         </Link>
       </div>
       <p className="mt-1 text-ink-soft">{shops.length} shops</p>
+
+      <form action={saveVerification} className="panel mt-6 grid gap-3 sm:grid-cols-4 sm:items-end">
+        <div className="sm:col-span-4">
+          <h2 className="font-semibold">Customer mobile verification (all shops)</h2>
+          <p className="text-sm text-ink-soft">
+            Off for the pilot: customers give their mobile when they join and it&apos;s stored unverified. When on, new customers verify by code,
+            existing customers see &ldquo;Let&apos;s keep your rewards safe&rdquo; (they can keep collecting stamps), and refer-a-friend
+            rewards wait for verified numbers.
+            {!provider && " No text provider is set up yet, so codes only go to the server log."}
+          </p>
+        </div>
+        <label>
+          <span className="label">Verification</span>
+          <select name="enabled" defaultValue={pv.enabled ? "1" : "0"} className="field py-3">
+            <option value="0">Off</option>
+            <option value="1">On</option>
+          </select>
+        </label>
+        <label>
+          <span className="label">Send codes by</span>
+          <select name="channel" defaultValue={pv.channel} className="field py-3">
+            <option value="sms">Text (SMS)</option>
+            <option value="whatsapp">WhatsApp</option>
+          </select>
+        </label>
+        <label>
+          <span className="label">Existing customers have</span>
+          <select name="transitionDays" defaultValue={String(pv.transitionDays)} className="field py-3">
+            <option value="60">60 days</option>
+            <option value="90">90 days</option>
+          </select>
+        </label>
+        <button className="btn-primary py-3">Save</button>
+      </form>
 
       <div className="mt-6 flex flex-col gap-4">
         {shops.map((s) => {
