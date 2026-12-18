@@ -307,6 +307,15 @@ create table if not exists phone_codes (
   expires_at timestamptz not null,
   used       boolean not null default false
 );
+-- Owner "Forgot password?": one-time reset links (only a hash is stored).
+create table if not exists password_resets (
+  id         uuid primary key default gen_random_uuid(),
+  owner_id   uuid not null references owners(id) on delete cascade,
+  token_hash text not null unique,
+  expires_at timestamptz not null,
+  used_at    timestamptz,
+  created_at timestamptz not null default now()
+);
 -- Platform-wide switches (super-admin only), e.g. phone_verification.
 create table if not exists platform_settings (
   key        text primary key,

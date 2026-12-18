@@ -1,66 +1,87 @@
 import Link from "next/link";
-import { Wordmark } from "@/components/Wordmark";
 import { ActionForm } from "@/components/ActionForm";
+import { AuthShell } from "@/components/AuthShell";
+import { PasswordField } from "@/components/PasswordField";
 import { login, signup } from "../actions";
 import { googleLoginEnabled } from "@/lib/google-login";
 
-export const metadata = { title: "Owner login" };
+export const metadata = { title: "Sign in" };
+
+function Field({ label, ...p }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <div>
+      <label htmlFor={p.id} className="mb-1.5 block font-medium">
+        {label}
+      </label>
+      <input {...p} className="field" />
+    </div>
+  );
+}
 
 export default async function LoginPage({ searchParams }: PageProps<"/portal/login">) {
   const sp = await searchParams;
   const isSignup = sp.new === "1";
   const googleError = typeof sp.google === "string" ? GOOGLE_ERRORS[sp.google] : undefined;
   return (
-    <main className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center px-6 py-12">
-      <Wordmark className="mb-10 text-[44px]" />
-      <h1 className="font-display text-3xl font-semibold">{isSignup ? "Start free" : "Welcome back"}</h1>
-      <p className="mb-6 mt-1 text-ink-soft">{isSignup ? "30 days free. No card needed." : "Log in to your shop."}</p>
+    <AuthShell>
+      <h1 className="text-3xl font-semibold tracking-tight">{isSignup ? "Start your free trial" : "Welcome back"}</h1>
+      <p className="mt-1 text-lg text-ink-soft">{isSignup ? "30 days free. No card needed." : "Sign in to your business."}</p>
+      {sp.reset === "1" && <p className="mt-4 rounded-2xl bg-good/10 px-4 py-3 font-medium text-good">✓ Password changed. Sign in with your new one.</p>}
 
       {googleLoginEnabled() && (
         <>
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- full redirect to Google, not a client navigation */}
-          <a href="/portal/google" className="btn flex w-full items-center justify-center gap-3 border-2 border-line bg-white py-3.5 text-lg font-medium text-ink shadow-sm hover:bg-paper">
+          <a href="/portal/google" className="btn mt-6 flex w-full items-center justify-center gap-3 border border-line bg-white py-3.5 text-lg font-semibold text-ink hover:border-violet">
             <GoogleG />
             Continue with Google
           </a>
           {googleError && <p className="mt-3 text-center text-bad">{googleError}</p>}
-          <div className="my-6 flex items-center gap-3 text-sm text-ink-soft">
-            <span className="h-px flex-1 bg-line" /> or use email <span className="h-px flex-1 bg-line" />
+          <div className="my-5 flex items-center gap-3 text-sm text-ink-soft">
+            <span className="h-px flex-1 bg-line" /> or sign in with email <span className="h-px flex-1 bg-line" />
           </div>
         </>
       )}
 
-      {isSignup ? (
-        <ActionForm action={signup} submit="Create my account">
-          <input name="name" required placeholder="Your name" autoComplete="name" className="field" />
-          <input name="email" type="email" required placeholder="Email" autoComplete="email" className="field" />
-          <input name="password" type="password" required minLength={8} placeholder="Password (8+ characters)" autoComplete="new-password" className="field" />
-        </ActionForm>
-      ) : (
-        <ActionForm action={login} submit="Log in">
-          <input name="email" type="email" required placeholder="Email" autoComplete="email" className="field" />
-          <input name="password" type="password" required placeholder="Password" autoComplete="current-password" className="field" />
-        </ActionForm>
-      )}
+      <div className={googleLoginEnabled() ? "" : "mt-6"}>
+        {isSignup ? (
+          <ActionForm action={signup} submit="Create my account">
+            <Field id="f-name" label="Your name" name="name" required autoComplete="name" />
+            <Field id="f-email" label="Email address" name="email" type="email" required autoComplete="email" placeholder="you@business.co.uk" />
+            <PasswordField autoComplete="new-password" minLength={8} hint="At least 8 characters." />
+          </ActionForm>
+        ) : (
+          <ActionForm action={login} submit="Sign in">
+            <Field id="f-email" label="Email address" name="email" type="email" required autoComplete="email" placeholder="you@business.co.uk" />
+            <div>
+              <PasswordField />
+              <div className="mt-2 text-right">
+                <Link href="/portal/forgot" className="font-medium text-violet hover:underline">
+                  Forgot password?
+                </Link>
+              </div>
+            </div>
+          </ActionForm>
+        )}
+      </div>
 
       <p className="mt-6 text-center text-ink-soft">
         {isSignup ? (
           <>
             Already have an account?{" "}
-            <Link href="/portal/login" className="font-medium text-ink underline underline-offset-4">
-              Log in
+            <Link href="/portal/login" className="font-semibold text-ink hover:underline">
+              Sign in
             </Link>
           </>
         ) : (
           <>
             New to iMor?{" "}
-            <Link href="/portal/login?new=1" className="font-medium text-ink underline underline-offset-4">
-              Start free
+            <Link href="/portal/login?new=1" className="font-semibold text-ink hover:underline">
+              Start your free trial
             </Link>
           </>
         )}
       </p>
-    </main>
+    </AuthShell>
   );
 }
 

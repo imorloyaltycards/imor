@@ -379,3 +379,47 @@ export async function correctBirthdayAction(cardId: string, fd: FormData) {
   ]);
   revalidatePath(`/portal/customers/${cardId}`);
 }
+
+// ---------- Forgot password ----------
+
+const tokenHash = async (t: string) => (await import("node:crypto")).createHash("sha256").update(t).digest("hex");
+
+/** Always says the same thing, so nobody can find out which emails have an account. Links last 1 hour. */
+export async function forgotPasswordAction(_p: FormState, fd: FormData): Promise<FormState> {
+  const email = String(fd.get("email") ?? "").trim().toLowerCase();
+  const done = { ok: "If that email has an iMor account, we've sent a link. Check your inbox (and spam)." };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Please check the email address." };
+  const o = await one<{ id: string; name: string }>("select id, name from owners where email = $1", [email]);
+  if (!o) return done;
+  const recent = await one<{ n: number }>(
+    "select count(*)::int as n from password_resets where owner_id = $1 and created_at > now() - interval '1 hour'",
+    [o.id],
+  );
+  if ((recent?.n ?? 0) >= 3) return done;
+  const crypto = await import("node:crypto");
+  const token = crypto.randomBytes(32).toString("base64url");
+  await q("insert into password_resets (owner_id, token_hash, expires_at) values ($1, $2, now() + interval '1 hour')", [o.id, await tokenHash(token)]);
+  const { sendEmail } = await import("@/lib/email");
+  const link = `${await learnAppUrl()}/portal/reset?t=${token}`;
+  await sendEmail(
+    email,
+    "Reset your iMor password",
+    `Hi ${o.name.split(/\s+/)[0] || "there"},\n\nTap this link to choose a new password (it works for 1 hour):\n${link}\n\nIf you didn't ask for this, you can ignore this email. Your password hasn't changed.\n\niMor`,
+  );
+  return done;
+}
+
+export async function resetPasswordAction(token: string, _p: FormState, fd: FormData): Promise<FormState> {
+  const password = String(fd.get("password") ?? "");
+  if (password.length < 8) return { error: "Use at least 8 characters." };
+  const r = await one<{ owner_id: string }>(
+    `update password_resets set used_at = now()
+      where token_hash = $1 and used_at is null and expires_at > now() returning owner_id`,
+    [await tokenHash(token)],
+  );
+  if (!r) return { error: "This link has expired or was already used. Ask for a new one." };
+  await q("update owners set password_hash = $2 where id = $1", [r.owner_id, hashSecret(password)]);
+  // Any other unused links for this account stop working too.
+  await q("update password_resets set used_at = now() where owner_id = $1 and used_at is null", [r.owner_id]);
+  redirect("/portal/login?reset=1");
+}

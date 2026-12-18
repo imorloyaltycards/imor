@@ -7,12 +7,13 @@
  */
 
 :root {
-  --cream: #f7f5fa; /* soft page background */
+  --cream: #faf9fc; /* soft off-white page background */
   --paper: #ffffff;
   --ink: #21152f;
   --ink-soft: #625d6b;
   --gold: #f4cd91; /* stamp / reward */
-  --violet: #6826d4; /* iMor brand purple */
+  --violet: #6826d4; /* signature iMor purple (primary) */
+  --plum: #2a1146; /* deep plum (secondary: brand panels, dark accents) */
   --soft: #f5f0fc;
   --line: #e6e0eb;
   --good: #2f7d4f;
@@ -26,6 +27,7 @@
   --color-ink-soft: var(--ink-soft);
   --color-gold: var(--gold);
   --color-violet: var(--violet);
+  --color-plum: var(--plum);
   --color-line: var(--line);
   --color-soft: var(--soft);
   --color-good: var(--good);
@@ -65,7 +67,7 @@ body {
   @apply btn border border-line bg-paper text-ink hover:border-violet hover:text-violet;
 }
 @utility field {
-  @apply w-full rounded-2xl border border-line bg-paper px-5 py-4 text-lg outline-none transition placeholder:text-ink-soft/50 focus:border-violet focus:ring-4 focus:ring-violet/10;
+  @apply w-full rounded-2xl border border-line bg-paper px-4 py-3.5 text-lg outline-none transition placeholder:text-ink-soft/50 focus:border-violet focus:ring-4 focus:ring-violet/10;
 }
 @utility label {
   @apply mb-2 block text-sm font-medium text-ink-soft;
