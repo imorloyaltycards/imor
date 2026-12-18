@@ -1,7 +1,7 @@
 import "server-only";
 import { q, tx, type Q } from "./db";
 import type { Business } from "./store";
-import { REWARD_PRESETS } from "./presets";
+import { REWARD_PRESETS, REFERRAL_PRESETS } from "./presets";
 
 /**
  * Treats: one shared record for every reward a customer is given, whatever the reason
@@ -14,7 +14,7 @@ import { REWARD_PRESETS } from "./presets";
  * conditional update (a treat can only ever be used once, and never after it expires).
  */
 
-export type RewardSource = "personal" | "welcome_back" | "surprise" | "birthday";
+export type RewardSource = "personal" | "welcome_back" | "surprise" | "birthday" | "referral";
 
 export type Reward = {
   id: string;
@@ -44,6 +44,13 @@ export type RewardSettings = {
     staffCanSend: boolean;
     presets: string[];
   };
+  /** Refer a friend: both get `reward` after the friend's first real visit. */
+  referral: {
+    enabled: boolean;
+    reward: string;
+    /** Most rewarded referrals per customer per calendar month. */
+    monthlyCap: number;
+  };
 };
 
 export function rewardSettings(b: Pick<Business, "kind"> & { rewards_settings?: unknown }): RewardSettings {
@@ -55,6 +62,11 @@ export function rewardSettings(b: Pick<Business, "kind"> & { rewards_settings?: 
       enabled: raw.personal?.enabled ?? false,
       staffCanSend: raw.personal?.staffCanSend ?? false,
       presets: raw.personal?.presets?.length ? raw.personal.presets : [...presets],
+    },
+    referral: {
+      enabled: raw.referral?.enabled ?? false,
+      reward: raw.referral?.reward?.trim() || REFERRAL_PRESETS[b.kind as keyof typeof REFERRAL_PRESETS] || REFERRAL_PRESETS.other,
+      monthlyCap: Math.min(20, Math.max(1, raw.referral?.monthlyCap ?? 3)),
     },
   };
 }

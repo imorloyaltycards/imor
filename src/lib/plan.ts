@@ -11,7 +11,20 @@
  * Treats already on a customer's card can still be used, and settings are kept for if they upgrade again.
  */
 export type Plan = "standard" | "premium";
-export type PremiumFeature = "treats" | "surprise" | "birthday" | "double_stamps" | "monthly_report";
+export type PremiumFeature = "treats" | "surprise" | "birthday" | "double_stamps" | "monthly_report" | "referrals" | "staff_insights";
+
+/**
+ * Which plan each feature needs. Staff activity/fraud checks: plan not decided yet, so Standard (everyone) for now.
+ */
+export const FEATURE_PLAN: Record<PremiumFeature, Plan> = {
+  treats: "premium",
+  surprise: "premium",
+  birthday: "premium",
+  double_stamps: "premium",
+  monthly_report: "premium",
+  referrals: "premium", // Asif 18 Dec: optional Premium, off by default
+  staff_insights: "standard",
+};
 
 type PlanFields = { plan?: string | null; status: string; trial_ends_at: string | Date; premium_until?: string | Date | null };
 
@@ -22,6 +35,8 @@ export const FEATURE_LABEL: Record<PremiumFeature, string> = {
   birthday: "Birthday rewards",
   double_stamps: "Double-stamp promotions",
   monthly_report: "Monthly performance email",
+  referrals: "Refer a friend",
+  staff_insights: "Staff activity and fraud checks",
 };
 
 export const planOf = (b: PlanFields): Plan => (b.plan === "premium" ? "premium" : "standard");
@@ -31,7 +46,8 @@ export const onTrial = (b: PlanFields, now = Date.now()) => b.status === "trial"
 export const premiumGranted = (b: PlanFields, now = Date.now()) => b.premium_until != null && new Date(b.premium_until).getTime() > now;
 
 /** Does this shop get a Premium feature right now? */
-export function hasFeature(b: PlanFields, _f: PremiumFeature, now = Date.now()): boolean {
+export function hasFeature(b: PlanFields, f: PremiumFeature, now = Date.now()): boolean {
+  if (FEATURE_PLAN[f] === "standard") return true;
   if (b.status === "restricted") return false;
   return planOf(b) === "premium" || onTrial(b, now) || premiumGranted(b, now);
 }

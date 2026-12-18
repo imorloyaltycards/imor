@@ -43,3 +43,16 @@ export const REWARD_PRESETS = {
   carwash: ["Free tyre shine", "Free wax", "Free interior vacuum", "Free premium upgrade"],
   other: ["Free treat", "£5 off your next visit"],
 } as const;
+
+/** Refer a friend: what both people get (owner can change it). */
+export const REFERRAL_PRESETS = {
+  cafe: "Free coffee",
+  restaurant: "Complimentary dessert",
+  barber: "£5 off your next cut",
+  nails: "£5 off your next treatment",
+  beauty: "£5 off your next treatment",
+  massage: "Free 15-minute upgrade",
+  drycleaner: "Free shirt cleaning",
+  carwash: "Free premium wash upgrade",
+  other: "Free treat",
+} as const;

@@ -4,8 +4,10 @@ import { newCardCode, newTotpSecret, verifyTotp } from "./crypto";
 import { addVisit, applyRuleChange, checkStamp, type Progress, type Rules } from "./loyalty";
 import { onCardChanged } from "./wallet";
 import { RESERVED_SLUGS } from "./presets";
-import { track } from "./metrics";
+import { track, trackNow } from "./metrics";
 import { takeBonusRewards } from "./rewards";
+import { rewardReferralOnFirstVisit } from "./referral";
+import { checkSuspicious } from "./alerts";
 
 export type Business = {
   id: string;
@@ -59,6 +61,10 @@ export type Card = {
   message: string | null;
   messages_opt_out: boolean;
   marketing_ok: boolean;
+  ref_code: string | null;
+  referred_by: string | null;
+  referral_state: string | null;
+  device_id: string | null;
   created_at: string | Date;
   updated_at: string | Date;
 };
@@ -132,13 +138,17 @@ export async function customerCount(businessId: string) {
 
 // ---------- Cards ----------
 
-export async function createCard(b: Business, firstName: string): Promise<Card> {
+export async function createCard(
+  b: Business,
+  firstName: string,
+  opts: { referredBy?: string | null; referralState?: string | null; deviceId?: string | null } = {},
+): Promise<Card> {
   const name = firstName.trim().replace(/\s+/g, " ").slice(0, 30);
   const card = await tx(async (t) => {
     const [c] = await t<Card>(
-      `insert into cards (business_id, code, totp_secret, first_name)
-       values ($1, $2, $3, $4) returning *`,
-      [b.id, newCardCode(), newTotpSecret(), name],
+      `insert into cards (business_id, code, totp_secret, first_name, referred_by, referral_state, device_id)
+       values ($1, $2, $3, $4, $5, $6, $7) returning *`,
+      [b.id, newCardCode(), newTotpSecret(), name, opts.referredBy ?? null, opts.referralState ?? null, opts.deviceId ?? null],
     );
     await t(`insert into events (business_id, card_id, kind) values ($1, $2, 'join')`, [b.id, c.id]);
     if (b.welcome_stamps > 0) {
@@ -169,7 +179,7 @@ export async function setCardWallet(cardId: string, wallet: "google" | "apple") 
 // ---------- Staff actions ----------
 
 export type ScanResult =
-  | { ok: true; card: Card; eventId: string; rewardJustEarned: boolean; bonusApplied?: string }
+  | { ok: true; card: Card; eventId: string; rewardJustEarned: boolean; bonusApplied?: string; referral?: string }
   | { ok: false; error: "not_found" | "expired_code" | "already_today" | "too_soon" | "no_recent_visit"; card?: Card; minutesLeft?: number; undoEventId?: string };
 
 /**
@@ -236,6 +246,8 @@ async function addStamp(b: Business, cardId: string, staffId: string | null, sam
     let after = addVisit(before, rulesOf(b));
     // Treats worth bonus stamps (e.g. a We miss you offer) are used up automatically at the next real visit.
     const bonus = sameVisit ? null : await takeBonusRewards(t, b, c.id, { staffId, owner: staffId == null });
+    // Refer a friend: both get the reward on the friend's first real visit (checks inside).
+    const referral = sameVisit ? null : await rewardReferralOnFirstVisit(t, b, c, staffId);
     if (bonus) for (let i = 0; i < bonus.stamps; i++) after = addVisit(after, rulesOf(b));
     const [u] = await t<Card>(
       `update cards set stamps=$2, points=$3, rewards_available=$4, total_visits = total_visits + $5, last_visit_at = now(),
@@ -262,10 +274,19 @@ async function addStamp(b: Business, cardId: string, staffId: string | null, sam
       eventId: e.id,
       rewardJustEarned: after.rewards_available > before.rewards_available,
       bonusApplied: bonus?.stamps ? bonus.titles.join(", ") : undefined,
+      referral: referral ? `${referral.friendReward.title} for them and ${referral.referrer.first_name}` : undefined,
+      referralOutcome: referral,
     };
   });
-  if (res.ok) await onCardChanged(b, res.card);
-  else track("scan_failed", b.id, "card" in res && res.card ? res.card.id : null, res.error);
+  if (res.ok) {
+    await onCardChanged(b, res.card);
+    if (res.referralOutcome) {
+      const { notifyCustomer } = await import("./notify");
+      const o = res.referralOutcome;
+      await notifyCustomer(b, o.referrer, `${res.card.first_name} came in. Thanks for recommending us! 🎁`, o.referrerReward);
+    }
+  } else await trackNow("scan_failed", b.id, "card" in res && res.card ? res.card.id : null, res.error, staffId);
+  await checkSuspicious(b, { cardId: "card" in res && res.card ? res.card.id : null, staffId });
   return res as ScanResult;
 }
 
@@ -277,11 +298,11 @@ export async function stampExtra(b: Business, cardId: string, staffId: string | 
 export async function stamp(b: Business, raw: string, staffId: string | null): Promise<ScanResult> {
   const { card, otpOk } = await findCardForStaff(b.id, raw);
   if (!card) {
-    track("scan_failed", b.id, null, "not_found");
+    track("scan_failed", b.id, null, "not_found", staffId);
     return { ok: false, error: "not_found" };
   }
   if (!otpOk) {
-    track("scan_failed", b.id, card.id, "expired_code");
+    track("scan_failed", b.id, card.id, "expired_code", staffId);
     return { ok: false, error: "expired_code", card };
   }
 
@@ -307,12 +328,17 @@ export async function redeem(b: Business, cardId: string, staffId: string | null
   return res;
 }
 
-/** Undo a stamp or redemption made in the last 15 minutes (staff mis-taps). */
-export async function undo(b: Business, eventId: string) {
+/**
+ * Undo a stamp or redemption. Staff (and the owner on the till) can undo within 15 minutes of a mis-tap.
+ * The owner can also reverse one from the last 30 days on the customer's page, with a reason. Both are kept on record.
+ */
+export async function undo(b: Business, eventId: string, by: { staffId: string | null; owner?: boolean; reason?: string } = { staffId: null }) {
+  const window = by.owner && by.reason !== undefined ? "30 days" : "15 minutes";
   const res = await tx(async (t) => {
     const [e] = await t<{ id: string; card_id: string; kind: string; note: string | null; stamps_delta: number; points_delta: number; rewards_delta: number }>(
       `select * from events where id = $1 and business_id = $2 and not undone
-         and kind in ('stamp','redeem') and created_at > now() - interval '15 minutes' for update`,
+         and kind in ('stamp','redeem') and coalesce(note, '') <> 'welcome bonus'
+         and created_at > now() - interval '${window}' for update`,
       [eventId, b.id],
     );
     if (!e) return null;
@@ -325,10 +351,18 @@ export async function undo(b: Business, eventId: string) {
       [e.card_id, e.stamps_delta, e.points_delta, e.rewards_delta, e.kind, e.note],
     );
     await t("update events set undone = true where id = $1", [e.id]);
-    await t(`insert into events (business_id, card_id, kind, note) values ($1,$2,'undo',$3)`, [b.id, e.card_id, e.id]);
+    await t(`insert into events (business_id, card_id, staff_id, kind, note, by_owner, reason) values ($1,$2,$3,'undo',$4,$5,$6)`, [
+      b.id,
+      e.card_id,
+      by.staffId,
+      e.id,
+      Boolean(by.owner),
+      by.reason?.trim().slice(0, 200) || null,
+    ]);
     return u;
   });
   if (res) await onCardChanged(b, res);
+  if (res && by.staffId) await checkSuspicious(b, { cardId: res.id, staffId: by.staffId });
   return res;
 }
 

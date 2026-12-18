@@ -244,3 +244,22 @@ export async function cancelTreatAction(rewardId: string, cardId: string) {
   if (r) await onCardChanged(b, (await getCard(cardId))!);
   revalidatePath(`/portal/customers/${cardId}`);
 }
+
+// ---------- Owner reversals and alerts (Staff section) ----------
+
+/** Owner reverses a stamp or reward from the last 30 days, with a reason. Kept on record. */
+export async function ownerReverseAction(eventId: string, cardId: string, fd: FormData) {
+  const b = await requireBusiness();
+  const { undo } = await import("@/lib/store");
+  const reason = String(fd.get("reason") ?? "").trim() || "Reversed by owner";
+  await undo(b, eventId, { staffId: null, owner: true, reason });
+  revalidatePath(`/portal/customers/${cardId}`);
+  revalidatePath("/portal/staff");
+}
+
+export async function dismissAlertAction(alertId: string) {
+  const b = await requireBusiness();
+  const { dismissAlert } = await import("@/lib/alerts");
+  await dismissAlert(b.id, alertId);
+  revalidatePath("/portal/staff");
+}

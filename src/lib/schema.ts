@@ -235,6 +235,31 @@ alter table deals add column if not exists plan text;
 alter table deals add column if not exists status text;
 alter table deals add column if not exists premium_until timestamptz;
 alter table deals add column if not exists price_locked boolean;
-alter table deals add column if not exists set_by text; -- '2026-11' = November report sent
+alter table deals add column if not exists set_by text;
+
+-- Added 18 Dec 2026: staff activity + fraud checks, owner reversals, refer a friend.
+alter table metrics add column if not exists staff_id uuid;
+alter table events add column if not exists by_owner boolean not null default false; -- undo/reversal done by the owner
+alter table events add column if not exists reason text;                             -- why the owner reversed it
+create table if not exists alerts (
+  id          uuid primary key default gen_random_uuid(),
+  business_id uuid not null references businesses(id) on delete cascade,
+  kind        text not null,       -- card_burst, blocked_repeat, staff_rapid, undo_many, extras_high, referral_many
+  key         text not null,       -- one alert per thing per day
+  staff_id    uuid references staff(id) on delete set null,
+  card_id     uuid references cards(id) on delete set null,
+  detail      text not null,
+  created_at  timestamptz not null default now(),
+  dismissed_at timestamptz,
+  unique (business_id, key)
+);
+create index if not exists alerts_business_idx on alerts(business_id, created_at desc);
+alter table owners add column if not exists alerts_emailed_at timestamptz;
+alter table cards add column if not exists ref_code text unique;          -- personal invite link code (not the scan code)
+alter table cards add column if not exists referred_by uuid references cards(id) on delete set null;
+alter table cards add column if not exists referral_state text;           -- pending | rewarded | refused:<why>
+alter table cards add column if not exists device_id text;                -- random id of the phone that joined
+alter table rewards drop constraint if exists rewards_source_check;
+alter table rewards add constraint rewards_source_check check (source in ('personal','welcome_back','surprise','birthday','referral')); -- '2026-11' = November report sent
 create index if not exists events_business_kind_idx on events(business_id, kind, created_at);
 `;

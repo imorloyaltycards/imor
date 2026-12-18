@@ -159,6 +159,6 @@ export async function undoAction(eventId: string) {
   const w = await who();
   if (!w) return null;
   const b = (await getBusiness(w.businessId))!;
-  const c = await undo(b, eventId);
+  const c = await undo(b, eventId, { staffId: w.staffId, owner: w.staffId == null });
   return c ? await view(c) : null;
 }
