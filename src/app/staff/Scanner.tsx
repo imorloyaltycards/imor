@@ -21,7 +21,14 @@ type Props = {
   accent: string;
   maxPerDay: number;
   treats: TreatOptions;
+  /** Shared counter device: sensitive actions ask for a personal PIN; the last scan is shown while idle. */
+  shared?: boolean;
+  lastScan?: { name: string; progress: string } | null;
 };
+
+type TreatInput = { preset: string } | { title: string; message: string; days: number | null };
+/** A sensitive action waiting for a staff PIN (shared devices only). */
+type PinAsk = { kind: "undo"; error?: string } | { kind: "send"; treat: TreatInput; error?: string } | null;
 
 /** The treat steps that temporarily replace the bottom buttons. */
 type Sheet =
@@ -67,6 +74,8 @@ export function Scanner(p: Props) {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [sendKey, setSendKey] = useState(newKey);
   const [noticeBad, setNoticeBad] = useState(false);
+  const [pinAsk, setPinAsk] = useState<PinAsk>(null);
+  const [lastOk, setLastOk] = useState(p.lastScan ?? null);
   // Use the rules that came back with the card (fresh from the server), else the ones the page loaded with.
   const t = termsFor(
     card?.rules ?? { mode: p.mode, stamps_required: p.stampsRequired, points_required: p.pointsRequired, points_per_visit: p.pointsPerVisit, stamps_per_visit: p.stampsPerVisit ?? 1 },
@@ -84,6 +93,7 @@ export function Scanner(p: Props) {
     start(async () => {
       const r = await scanAction(raw);
       setResult(r);
+      if (r.ok) setLastOk({ name: r.card.firstName, progress: termsFor(r.card.rules).progress(r.card.stamps, r.card.points) });
       setCard(r.card ?? null);
       setUndoId(r.ok ? r.eventId : (r.undoEventId ?? null));
       setNotice(
@@ -131,6 +141,7 @@ export function Scanner(p: Props) {
     setNotice(null);
     setAdded(0);
     setSheet(null);
+    setPinAsk(null);
     busy.current = false;
     scanner.current?.start().catch(() => setCamError(true));
   }, []);
@@ -163,11 +174,14 @@ export function Scanner(p: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, [handle, next]);
 
-  const doUndo = () =>
+  const doUndo = (pin?: string) =>
     undoId &&
     start(async () => {
-      const c = await undoAction(undoId);
-      if (c) setCard(c);
+      const r = await undoAction(undoId, pin);
+      if (!r) return say("Signed out. Enter your PIN again.", true);
+      if ("pinRequired" in r) return setPinAsk({ kind: "undo", error: r.error });
+      setPinAsk(null);
+      if (r.card) setCard(r.card);
       setUndoId(null);
       setNotice("Undone");
       setNoticeBad(false);
@@ -206,10 +220,12 @@ export function Scanner(p: Props) {
       say(`Treat given: ${r.title} ✓`);
     });
 
-  const doSendTreat = (treat: { preset: string } | { title: string; message: string; days: number | null }) =>
+  const doSendTreat = (treat: TreatInput, pin?: string) =>
     card &&
     start(async () => {
-      const r = await sendTreatAction(card.id, sendKey, treat);
+      const r = await sendTreatAction(card.id, sendKey, treat, pin);
+      if (!r.ok && r.pinRequired) return setPinAsk({ kind: "send", treat, error: pin ? r.error : undefined });
+      setPinAsk(null);
       if (!r.ok) return say(r.error, true);
       setSheet(null);
       setSendKey(newKey()); // the next treat is a new one; a retry of this one reuses the key
@@ -239,12 +255,26 @@ export function Scanner(p: Props) {
       <div className={`relative overflow-hidden rounded-3xl bg-ink ${showing ? "hidden" : "flex-1"}`} style={{ minHeight: 360 }}>
         <video ref={video} className="absolute inset-0 h-full w-full object-cover" muted playsInline />
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-5 text-center text-lg font-medium text-white">
-          {pending ? "Checking…" : camError ? "Camera blocked. Allow camera, or type the code." : "Point at the customer's card"}
+          {pending ? "Checking…" : camError ? "Camera blocked. Allow camera, or type the code." : "Scan customer card"}
         </div>
       </div>
 
+      {!showing && lastOk && (
+        <div className="mt-3 flex items-center gap-3 rounded-2xl border border-line bg-white px-4 py-3">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-good text-sm text-good" aria-hidden>
+            ✓
+          </span>
+          <div className="min-w-0">
+            <div className="font-semibold">Last scan successful</div>
+            <div className="truncate text-sm text-ink-soft">
+              {lastOk.name} · {lastOk.progress}
+            </div>
+          </div>
+        </div>
+      )}
+
       {!showing && (
-        <div className="mt-4">
+        <div className="mt-3">
           {typing ? (
             <form
               onSubmit={(e) => {
@@ -315,7 +345,15 @@ export function Scanner(p: Props) {
 
           {notice && <div className={`mt-3 text-center text-lg font-medium ${noticeBad ? "text-bad" : "text-good"}`}>{notice}</div>}
 
-          {sheet ? (
+          {pinAsk ? (
+            <PinSheet
+              title={pinAsk.kind === "undo" ? "Undo needs your staff PIN" : "Sending a treat needs your staff PIN"}
+              error={pinAsk.error}
+              pending={pending}
+              onPin={(pin) => (pinAsk.kind === "undo" ? doUndo(pin) : doSendTreat(pinAsk.treat, pin))}
+              onCancel={() => setPinAsk(null)}
+            />
+          ) : sheet ? (
             <TreatSheet
               sheet={sheet}
               name={card?.firstName ?? ""}
@@ -341,9 +379,9 @@ export function Scanner(p: Props) {
             </>
           )}
 
-          <div className={`mt-auto flex gap-3 pt-5 ${sheet ? "hidden" : ""}`}>
+          <div className={`mt-auto flex gap-3 pt-5 ${sheet || pinAsk ? "hidden" : ""}`}>
             {undoId && (
-              <button onClick={doUndo} disabled={pending} className="btn-ghost flex-1">
+              <button onClick={() => doUndo()} disabled={pending} className="btn-ghost flex-1">
                 ↩ Undo
               </button>
             )}
@@ -445,6 +483,51 @@ function TreatSheet(props: {
         )}
       </div>
       {cancel}
+    </div>
+  );
+}
+
+/** Four-digit PIN for a sensitive action on a shared device. Submits on the 4th digit. */
+function PinSheet(props: { title: string; error?: string; pending: boolean; onPin: (pin: string) => void; onCancel: () => void }) {
+  const [pin, setPin] = useState("");
+  const press = (d: string) => {
+    const nextPin = (pin + d).slice(0, 4);
+    setPin(nextPin);
+    if (nextPin.length === 4) {
+      props.onPin(nextPin);
+      setPin("");
+    }
+  };
+  return (
+    <div className="mt-4 rounded-3xl border border-line bg-white p-4" role="dialog" aria-label={props.title}>
+      <div className="text-center font-semibold">{props.title}</div>
+      <div className="mt-3 flex justify-center gap-3" aria-hidden>
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className={`h-4 w-4 rounded-full border-2 border-violet ${i < pin.length ? "bg-violet" : ""}`} />
+        ))}
+      </div>
+      <div className="h-6 text-center text-bad">{props.error && !props.pending ? props.error : ""}</div>
+      <div className="grid grid-cols-3 gap-2">
+        {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"].map((d, i) =>
+          d === "" ? (
+            <div key={i} />
+          ) : (
+            <button
+              type="button"
+              key={i}
+              aria-label={d === "⌫" ? "Delete" : d}
+              disabled={props.pending}
+              onClick={() => (d === "⌫" ? setPin((x) => x.slice(0, -1)) : press(d))}
+              className="btn-ghost h-14 text-2xl"
+            >
+              {d}
+            </button>
+          ),
+        )}
+      </div>
+      <button onClick={props.onCancel} disabled={props.pending} className="btn-ghost mt-3 w-full">
+        Cancel
+      </button>
     </div>
   );
 }

@@ -326,4 +326,25 @@ create table if not exists platform_settings (
   updated_by text
 ); -- '2026-11' = November report sent
 create index if not exists events_business_kind_idx on events(business_id, kind, created_at);
+-- Shared counter devices (a phone or tablet the whole team uses). Authorised by a single-use, expiring setup link.
+create table if not exists devices (
+  id            uuid primary key default gen_random_uuid(),
+  business_id   uuid not null references businesses(id) on delete cascade,
+  name          text not null,
+  active        boolean not null default true,
+  locked        boolean not null default false,
+  version       int not null default 0,          -- bumped on re-setup or revoke: older device cookies stop working
+  setup_hash    text unique,                     -- sha256 of the one-time setup token (null once used)
+  setup_expires timestamptz,
+  set_up_at     timestamptz,
+  last_seen_at  timestamptz,
+  revoked_at    timestamptz,
+  created_at    timestamptz not null default now()
+);
+create index if not exists devices_business_idx on devices(business_id);
+alter table events add column if not exists device_id uuid references devices(id) on delete set null;
+alter table metrics add column if not exists device_id uuid;
+alter table rewards add column if not exists issued_by_device uuid references devices(id) on delete set null;
+alter table rewards add column if not exists redeemed_by_device uuid references devices(id) on delete set null;
+alter table businesses add column if not exists switch_staff boolean not null default true;
 `;

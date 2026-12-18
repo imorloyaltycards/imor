@@ -5,6 +5,9 @@ import { q } from "@/lib/db";
 import { checkSecret } from "@/lib/crypto";
 import { learnAppUrl } from "@/lib/url";
 import { clearStaff, getOwner, getActiveStaff, setStaffSession } from "@/lib/session";
+import { getDevice, setLocked, consumeSetup } from "@/lib/devices";
+import { withDevice } from "@/lib/actor";
+import { trackNow } from "@/lib/metrics";
 import { getBusiness, getBusinessBySlug, getCard, redeem, stamp, stampExtra, undo, type Business, type Card, type ScanResult } from "@/lib/store";
 import { hasFeature } from "@/lib/plan";
 import { availableRewards, canSendTreat, issueReward, redeemReward, rewardLine, rewardSettings } from "@/lib/rewards";
@@ -49,13 +52,39 @@ const view = async (c: Card, b: Business): Promise<StaffCardView> => ({
     .map((r) => ({ id: r.id, title: r.title, line: rewardLine(r), message: r.message })),
 });
 
-/** Staff on the till, or the owner (who can always stamp). */
-async function who() {
+/**
+ * Who is using the till: a signed-in staff member (optionally on a shared device), a shared counter
+ * device on its own, or the owner (who can always stamp). A locked device acts as nobody.
+ */
+type Who = { businessId: string; staffId: string | null; deviceId: string | null; owner: boolean };
+async function who(): Promise<Who | null> {
   const s = await getActiveStaff();
-  if (s) return { businessId: s.businessId, staffId: s.staffId as string | null };
+  const d = await getDevice();
+  if (s) return { businessId: s.businessId, staffId: s.staffId, deviceId: d && d.businessId === s.businessId && !d.locked ? d.deviceId : null, owner: false };
+  if (d) return d.locked ? null : { businessId: d.businessId, staffId: null, deviceId: d.deviceId, owner: false };
   const o = await getOwner();
-  if (o?.businessId) return { businessId: o.businessId, staffId: null };
+  if (o?.businessId) return { businessId: o.businessId, staffId: null, deviceId: null, owner: true };
   return null;
+}
+
+/** Find the active staff member with this PIN (slowed down on a miss, to stop guessing). */
+async function staffByPin(businessId: string, pin: string) {
+  if (!/^\d{4}$/.test(pin)) return null;
+  const staff = await q<{ id: string; name: string; pin_hash: string }>("select id, name, pin_hash from staff where business_id = $1 and active", [businessId]);
+  const match = staff.find((x) => checkSecret(pin, x.pin_hash)) ?? null;
+  if (!match) await new Promise((r) => setTimeout(r, 800));
+  return match;
+}
+
+/**
+ * Sensitive actions on a shared device (undo, sending a treat) need a personal PIN.
+ * Returns the person to record the action against, or why it can't go ahead.
+ */
+async function personFor(w: Who, pin: string | undefined): Promise<{ staffId: string | null } | { pinRequired: true; error?: string }> {
+  if (!w.deviceId || w.staffId) return { staffId: w.staffId };
+  if (!pin) return { pinRequired: true };
+  const m = await staffByPin(w.businessId, pin);
+  return m ? { staffId: m.id } : { pinRequired: true, error: "Wrong PIN" };
 }
 
 export async function pinLogin(slug: string, _prev: { error?: string }, fd: FormData): Promise<{ error?: string }> {
@@ -85,7 +114,7 @@ export async function scanAction(raw: string): Promise<ScanView> {
   const w = await who();
   if (!w) return { ok: false, error: "signed_out" };
   const b = (await getBusiness(w.businessId))!;
-  return toView(await stamp(b, raw, w.staffId), b);
+  return withDevice(w.deviceId, async () => toView(await stamp(b, raw, w.staffId), b));
 }
 
 /** "+1": another stamp for the same purchase, e.g. coffees bought for friends. */
@@ -93,7 +122,7 @@ export async function extraStampAction(cardId: string): Promise<ScanView> {
   const w = await who();
   if (!w) return { ok: false, error: "signed_out" };
   const b = (await getBusiness(w.businessId))!;
-  return toView(await stampExtra(b, cardId, w.staffId), b);
+  return withDevice(w.deviceId, async () => toView(await stampExtra(b, cardId, w.staffId), b));
 }
 
 async function toView(r: ScanResult, b: Business): Promise<ScanView> {
@@ -106,7 +135,7 @@ export async function redeemAction(cardId: string) {
   const w = await who();
   if (!w) return null;
   const b = (await getBusiness(w.businessId))!;
-  const r = await redeem(b, cardId, w.staffId);
+  const r = await withDevice(w.deviceId, () => redeem(b, cardId, w.staffId));
   return r ? { card: await view(r.card, b), eventId: r.eventId } : null;
 }
 
@@ -115,7 +144,7 @@ export async function giveTreatAction(rewardId: string) {
   const w = await who();
   if (!w) return null;
   const b = (await getBusiness(w.businessId))!;
-  const r = await redeemReward(b, rewardId, { staffId: w.staffId, owner: w.staffId == null });
+  const r = await withDevice(w.deviceId, () => redeemReward(b, rewardId, { staffId: w.staffId, owner: w.owner }));
   if (!r) return { ok: false as const, error: "This treat was already used or has expired." };
   const c = (await getCard(r.card_id))!;
   await onCardChanged(b, c); // refresh their Wallet card so the treat disappears
@@ -124,7 +153,7 @@ export async function giveTreatAction(rewardId: string) {
 
 export type SendTreatResult =
   | { ok: true; card: StaffCardView; title: string; delivered: string }
-  | { ok: false; error: string };
+  | { ok: false; error: string; pinRequired?: boolean };
 
 /**
  * "Send a treat" from the till: a preset (staff, if the owner allows it) or a custom treat (owner only).
@@ -134,11 +163,14 @@ export async function sendTreatAction(
   cardId: string,
   idemKey: string,
   treat: { preset: string } | { title: string; message: string; days: number | null },
+  pin?: string,
 ): Promise<SendTreatResult> {
   const w = await who();
   if (!w) return { ok: false, error: "Signed out. Enter your PIN again." };
   const b = (await getBusiness(w.businessId))!;
-  const actor = { staffId: w.staffId, owner: w.staffId == null };
+  const person = await personFor(w, pin);
+  if ("pinRequired" in person) return { ok: false, pinRequired: true, error: person.error ?? "Enter your staff PIN to send a treat." };
+  const actor = { staffId: person.staffId, owner: w.owner };
   const s = rewardSettings(b);
   if (!hasFeature(b, "treats")) return { ok: false, error: "Treats are part of Premium." };
   if (!canSendTreat(s, actor)) return { ok: false, error: "Treats are switched off for staff." };
@@ -156,7 +188,9 @@ export async function sendTreatAction(
     if (!title) return { ok: false, error: "Give the treat a name, e.g. Free cake." };
   }
   if (!/^[\w-]{8,64}$/.test(idemKey)) return { ok: false, error: "Please try again." };
-  const r = await issueReward(b, { cardId, source: "personal", title, message, expiresInDays: days, idemKey: `till:${idemKey}` }, actor);
+  const r = await withDevice(w.deviceId, () =>
+    issueReward(b, { cardId, source: "personal", title, message, expiresInDays: days, idemKey: `till:${idemKey}` }, actor),
+  );
   if (!r) return { ok: false, error: "Card not found." };
   const c = (await getCard(cardId))!;
   const d = await notifyCustomer(b, c, message ?? `A treat from ${b.name}: ${title}`, r);
@@ -165,10 +199,57 @@ export async function sendTreatAction(
   return { ok: true, card: await view(c, b), title: r.title, delivered: delivered + (d.email ? " and by email" : "") };
 }
 
-export async function undoAction(eventId: string) {
+/** Undo needs a personal PIN on a shared device. */
+export async function undoAction(eventId: string, pin?: string): Promise<{ card: StaffCardView | null } | { pinRequired: true; error?: string } | null> {
   const w = await who();
   if (!w) return null;
   const b = (await getBusiness(w.businessId))!;
-  const c = await undo(b, eventId, { staffId: w.staffId, owner: w.staffId == null });
-  return c ? await view(c, b) : null;
+  const person = await personFor(w, pin);
+  if ("pinRequired" in person) return person;
+  const c = await withDevice(w.deviceId, () => undo(b, eventId, { staffId: person.staffId, owner: w.owner }));
+  return { card: c ? await view(c, b) : null };
+}
+
+/** Lock a shared device (e.g. leaving the counter). Any staff PIN unlocks it. */
+export async function lockDeviceAction() {
+  const d = await getDevice();
+  if (d) {
+    await setLocked(d.businessId, d.deviceId, true);
+    await clearStaff();
+  }
+  redirect("/staff");
+}
+
+export async function unlockDeviceAction(_prev: { error?: string }, fd: FormData): Promise<{ error?: string }> {
+  const d = await getDevice();
+  if (!d) redirect("/staff");
+  const o = await getOwner();
+  const ownerHere = o?.businessId === d.businessId;
+  if (!ownerHere) {
+    const m = await staffByPin(d.businessId, String(fd.get("pin") ?? ""));
+    if (!m) return { error: "Wrong PIN" };
+    await withDevice(d.deviceId, async () => trackNow("device_unlock", d.businessId, null, null, m.id));
+  }
+  await setLocked(d.businessId, d.deviceId, false);
+  redirect("/staff");
+}
+
+/** Shared device with personal sign-in: hand over to the next person. The device stays authorised. */
+export async function switchStaffAction() {
+  const s = await getActiveStaff();
+  const b = s ? await getBusiness(s.businessId) : null;
+  await clearStaff();
+  redirect(b ? `/staff/${b.slug}` : "/staff");
+}
+
+/** First-time setup of a shared device from the owner's one-time link. */
+export async function claimSetupAction(token: string) {
+  await clearStaff();
+  const d = await consumeSetup(token);
+  redirect(d ? "/staff" : `/staff/setup/${encodeURIComponent(token)}?e=used`);
+}
+
+/** Owner signed in on a locked device: unlock without a PIN. */
+export async function ownerUnlockAction() {
+  await unlockDeviceAction({}, new FormData());
 }

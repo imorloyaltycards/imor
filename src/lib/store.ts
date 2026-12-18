@@ -1,4 +1,5 @@
 import "server-only";
+import { currentDeviceId } from "./actor";
 import { one, q, tx, type Q } from "./db";
 import { newCardCode, newTotpSecret, verifyTotp } from "./crypto";
 import { addVisit, applyRuleChange, checkStamp, type Progress, type Rules } from "./loyalty";
@@ -16,6 +17,7 @@ import { checkSuspicious } from "./alerts";
 export type Business = {
   id: string;
   slug: string;
+  switch_staff?: boolean;
   name: string;
   kind: string;
   logo_url: string | null;
@@ -273,7 +275,7 @@ async function addStamp(b: Business, cardId: string, staffId: string | null, sam
     const before = progressOf(c);
     let after = addVisit(before, rulesOf(b));
     // Treats worth bonus stamps (e.g. a We miss you offer) are used up automatically at the next real visit.
-    const bonus = sameVisit ? null : await takeBonusRewards(t, b, c.id, { staffId, owner: staffId == null });
+    const bonus = sameVisit ? null : await takeBonusRewards(t, b, c.id, { staffId, owner: staffId == null && currentDeviceId() == null });
     // Refer a friend: reward once the friend has made enough visits on separate days (checks inside).
     const referral = sameVisit ? null : await rewardReferralOnVisit(t, b, c, staffId);
     // Surprise rewards: a random treat for regulars (owner's odds and limits).
@@ -298,9 +300,9 @@ async function addStamp(b: Business, cardId: string, staffId: string | null, sam
       );
     }
     const [e] = await t<{ id: string }>(
-      `insert into events (business_id, card_id, staff_id, kind, stamps_delta, points_delta, rewards_delta, note)
-       values ($1,$2,$3,'stamp',$4,$5,$6,$7) returning id`,
-      [b.id, c.id, staffId, after.stamps - before.stamps, after.points - before.points, after.rewards_available - before.rewards_available, sameVisit ? "extra stamp" : null],
+      `insert into events (business_id, card_id, staff_id, kind, stamps_delta, points_delta, rewards_delta, note, device_id)
+       values ($1,$2,$3,'stamp',$4,$5,$6,$7,$8) returning id`,
+      [b.id, c.id, staffId, after.stamps - before.stamps, after.points - before.points, after.rewards_available - before.rewards_available, sameVisit ? "extra stamp" : null, currentDeviceId()],
     );
     return {
       ok: true as const,
@@ -358,8 +360,8 @@ export async function redeem(b: Business, cardId: string, staffId: string | null
       [c.id],
     );
     const [e] = await t<{ id: string }>(
-      `insert into events (business_id, card_id, staff_id, kind, rewards_delta) values ($1,$2,$3,'redeem',-1) returning id`,
-      [b.id, c.id, staffId],
+      `insert into events (business_id, card_id, staff_id, kind, rewards_delta, device_id) values ($1,$2,$3,'redeem',-1,$4) returning id`,
+      [b.id, c.id, staffId, currentDeviceId()],
     );
     return { card: u, eventId: e.id };
   });
@@ -390,13 +392,14 @@ export async function undo(b: Business, eventId: string, by: { staffId: string |
       [e.card_id, e.stamps_delta, e.points_delta, e.rewards_delta, e.kind, e.note],
     );
     await t("update events set undone = true where id = $1", [e.id]);
-    await t(`insert into events (business_id, card_id, staff_id, kind, note, by_owner, reason) values ($1,$2,$3,'undo',$4,$5,$6)`, [
+    await t(`insert into events (business_id, card_id, staff_id, kind, note, by_owner, reason, device_id) values ($1,$2,$3,'undo',$4,$5,$6,$7)`, [
       b.id,
       e.card_id,
       by.staffId,
       e.id,
       Boolean(by.owner),
       by.reason?.trim().slice(0, 200) || null,
+      by.owner ? null : currentDeviceId(),
     ]);
     return u;
   });

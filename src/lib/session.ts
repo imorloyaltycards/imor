@@ -16,7 +16,7 @@ import { one, q } from "./db";
  * in the database (so nobody has to create or paste one by hand).
  */
 let cachedKey: Uint8Array | null = null;
-async function secret(): Promise<Uint8Array> {
+export async function sessionKey(): Promise<Uint8Array> {
   if (cachedKey) return cachedKey;
   let s = process.env.SESSION_SECRET;
   if (!s) {
@@ -40,14 +40,14 @@ async function sign(payload: Record<string, unknown>, days: number) {
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${days}d`)
-    .sign(await secret());
+    .sign(await sessionKey());
 }
 
 async function read<T>(name: string): Promise<T | null> {
   const token = (await cookies()).get(name)?.value;
   if (!token) return null;
   try {
-    return (await jwtVerify(token, await secret())).payload as T;
+    return (await jwtVerify(token, await sessionKey())).payload as T;
   } catch {
     return null;
   }

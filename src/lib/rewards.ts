@@ -1,4 +1,5 @@
 import "server-only";
+import { currentDeviceId } from "./actor";
 import { q, tx, type Q } from "./db";
 import type { Business } from "./store";
 import { BIRTHDAY_PRESETS, REWARD_PRESETS, REFERRAL_PRESETS, SECOND_VISIT_PRESETS } from "./presets";
@@ -160,9 +161,9 @@ export async function issueReward(b: Business, input: IssueInput, actor: Actor, 
     const days = input.expiresInDays;
     const [r] = await tt<Reward>(
       `insert into rewards (business_id, card_id, source, title, message, terms, bonus_stamps, campaign_id, idem_key,
-                            issued_by_staff, issued_by_owner, expires_at, usable_from)
+                            issued_by_staff, issued_by_owner, expires_at, usable_from, issued_by_device)
        values ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, ${EXPIRY_SQL},
-               case when $13::boolean then ((now() at time zone 'Europe/London')::date + 1)::timestamp at time zone 'Europe/London' end)
+               case when $13::boolean then ((now() at time zone 'Europe/London')::date + 1)::timestamp at time zone 'Europe/London' end, $14)
        on conflict (idem_key) do nothing
        returning *`,
       [
@@ -179,6 +180,7 @@ export async function issueReward(b: Business, input: IssueInput, actor: Actor, 
         actor.staffId,
         actor.owner,
         Boolean(input.fromTomorrow),
+        actor.owner ? null : currentDeviceId(),
       ],
     );
     if (!r && input.idemKey) {
@@ -194,10 +196,10 @@ export async function issueReward(b: Business, input: IssueInput, actor: Actor, 
 export async function redeemReward(b: Business, rewardId: string, actor: Actor) {
   return tx(async (t) => {
     const [r] = await t<Reward>(
-      `update rewards set state = 'redeemed', redeemed_at = now(), redeemed_by_staff = $3, redeemed_by_owner = $4
+      `update rewards set state = 'redeemed', redeemed_at = now(), redeemed_by_staff = $3, redeemed_by_owner = $4, redeemed_by_device = $5
         where id = $1 and business_id = $2 and ${USABLE}
         returning *`,
-      [rewardId, b.id, actor.staffId, actor.owner],
+      [rewardId, b.id, actor.staffId, actor.owner, currentDeviceId()],
     );
     if (r?.campaign_id) {
       await t("update campaign_recipients set offer_used_at = now() where campaign_id = $1 and card_id = $2 and offer_used_at is null", [
@@ -222,10 +224,10 @@ export async function cancelReward(b: Business, rewardId: string, note: string) 
 /** At a scan: use any "bonus stamp" treats (inside the stamp transaction). Returns how many stamps to add. */
 export async function takeBonusRewards(t: Q, b: Business, cardId: string, actor: Actor) {
   const rows = await t<Reward>(
-    `update rewards set state = 'redeemed', redeemed_at = now(), redeemed_by_staff = $3, redeemed_by_owner = $4
+    `update rewards set state = 'redeemed', redeemed_at = now(), redeemed_by_staff = $3, redeemed_by_owner = $4, redeemed_by_device = $5
       where card_id = $1 and business_id = $2 and bonus_stamps > 0 and ${AVAILABLE}
       returning *`,
-    [cardId, b.id, actor.staffId, actor.owner],
+    [cardId, b.id, actor.staffId, actor.owner, currentDeviceId()],
   );
   for (const r of rows) {
     if (r.campaign_id) {
