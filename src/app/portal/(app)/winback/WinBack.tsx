@@ -104,6 +104,9 @@ export function WinBack(p: Props) {
             >
               ✨ Later than usual
             </button>
+            <button type="button" onClick={() => setDays(0)} className={`btn border-2 px-4 ${days === 0 ? "border-violet bg-soft" : "border-line"}`}>
+              Everyone
+            </button>
           </div>
           {days === SMART && <p className="mt-2 text-sm text-ink-soft">Customers who&apos;ve been away twice as long as they usually leave it.</p>}
 
@@ -111,7 +114,7 @@ export function WinBack(p: Props) {
             <div className="font-display text-6xl font-semibold">{away_.length}</div>
             <div className="mt-1 text-lg">
               {away_.length === 1 ? "customer hasn't" : "customers haven't"} been back
-              {days === SMART ? " as soon as usual" : ` in ${durations.find((d) => d.days === days)?.label}`}
+              {days === SMART ? " as soon as usual" : days === 0 ? " (everyone who has visited)" : ` in ${durations.find((d) => d.days === days)?.label}`}
             </div>
             {away_.length > 0 && (
               <button type="button" onClick={() => setShowList((s) => !s)} className="mt-3 text-violet underline underline-offset-4">
