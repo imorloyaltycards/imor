@@ -155,8 +155,8 @@ export async function buildPkpass(b: Business, c: Card & { apple_auth_token: str
 
 /**
  * Tell every iPhone holding this card to fetch the new version.
- * APNs needs HTTP/2 with the pass certificate. TODO(apple): confirm node:http2 client
- * support on Cloudflare Workers once Apple approves; if missing, relay through a small Node service.
+ * APNs needs HTTP/2 with the pass certificate. Awaited inside the request (not after it),
+ * because Cloud Run slows the CPU right down once a response has been sent.
  */
 export async function pushUpdate(pushTokens: string[]) {
   if (!pushTokens.length) return;
@@ -164,6 +164,7 @@ export async function pushUpdate(pushTokens: string[]) {
   if (!creds) return;
   const http2 = await import("node:http2");
   const client = http2.connect("https://api.push.apple.com", { cert: creds.cert, key: creds.key, passphrase: creds.passphrase });
+  client.on("error", (e) => console.error("[apns] connection error", e.message));
   try {
     await Promise.all(
       pushTokens.map(
@@ -175,8 +176,25 @@ export async function pushUpdate(pushTokens: string[]) {
               "apns-topic": process.env.APPLE_PASS_TYPE_ID!,
               "apns-push-type": "background",
             });
-            req.on("response", () => resolve());
-            req.on("error", () => resolve());
+            req.on("response", (h) => {
+              const status = Number(h[":status"]);
+              let body = "";
+              req.on("data", (d) => (body += d));
+              req.on("end", () => {
+                if (status === 200) console.log("[apns] sent", t.slice(0, 8));
+                else console.error("[apns] failed", status, t.slice(0, 8), body.slice(0, 200));
+                resolve();
+              });
+            });
+            req.on("error", (e) => {
+              console.error("[apns] error", t.slice(0, 8), e);
+              resolve();
+            });
+            req.setTimeout(10_000, () => {
+              console.error("[apns] timeout", t.slice(0, 8));
+              req.close();
+              resolve();
+            });
             req.end("{}");
           }),
       ),

@@ -51,6 +51,7 @@ export async function POST(req: Request, ctx: Ctx) {
        on conflict (device_id, card_id) do update set push_token = excluded.push_token`,
       [device, pushToken, card.id],
     );
+    console.log("[apple] registered", card.id.slice(0, 8), existing ? "again" : "new");
     return new Response(null, { status: existing ? 200 : 201 });
   }
   return new Response(null, { status: 404 });
@@ -82,7 +83,7 @@ export async function GET(req: Request, ctx: Ctx) {
     const since = new URL(req.url).searchParams.get("passesUpdatedSince");
     const rows = await q<{ id: string; updated_at: Date | string }>(
       `select c.id, c.updated_at from apple_registrations r join cards c on c.id = r.card_id
-        where r.device_id = $1 ${since ? "and c.updated_at > to_timestamp($2::double precision / 1000)" : ""}`,
+        where r.device_id = $1 ${since ? "and date_trunc('milliseconds', c.updated_at) > to_timestamp($2::double precision / 1000)" : ""}`,
       since ? [device, Number(since) || 0] : [device],
     );
     if (!rows.length) return new Response(null, { status: 204 });
