@@ -22,6 +22,9 @@ export async function protectAction(cardId: string, prev: CodeState, fd: FormDat
     // Consent is only recorded once they've proved the email is theirs.
     const { q } = await import("@/lib/db");
     await q("update cards set marketing_ok = $2 where id = $1", [card.id, prev.marketing === true]);
+    // Refer a friend: an email another card here already uses means an existing customer, not a new one.
+    const { checkExistingByEmail } = await import("@/lib/referral");
+    await checkExistingByEmail(b.id, card.id, prev.email ?? "");
   }
   return ok ? { step: "done" } : { ...prev, error: "That code didn't work. Check the email and try again." };
 }

@@ -44,14 +44,30 @@ export type RewardSettings = {
     staffCanSend: boolean;
     presets: string[];
   };
-  /** Refer a friend: both get `reward` after the friend's first real visit. */
+  /** Surprise rewards (phase 2): random treats for regulars, from the treat list. */
+  surprise: {
+    enabled: boolean;
+    minVisits: number;
+    chancePct: number;
+    cooldownDays: number;
+    monthlyCap: number;
+  };
+  /** Refer a friend (Premium, off by default). Rewards only after the friend's visits on separate days. */
   referral: {
     enabled: boolean;
     reward: string;
+    /** Qualifying visits the friend must make, each on a different day. */
+    visitsRequired: number;
+    /** Who gets the reward. */
+    whoGets: "referrer" | "both";
+    /** auto = given straight away; manual = owner approves each one. */
+    approval: "auto" | "manual";
     /** Most rewarded referrals per customer per calendar month. */
     monthlyCap: number;
   };
 };
+
+const clamp = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d);
 
 export function rewardSettings(b: Pick<Business, "kind"> & { rewards_settings?: unknown }): RewardSettings {
   let raw = (b.rewards_settings ?? {}) as Partial<RewardSettings> | string;
@@ -63,10 +79,20 @@ export function rewardSettings(b: Pick<Business, "kind"> & { rewards_settings?: 
       staffCanSend: raw.personal?.staffCanSend ?? false,
       presets: raw.personal?.presets?.length ? raw.personal.presets : [...presets],
     },
+    surprise: {
+      enabled: raw.surprise?.enabled ?? false,
+      minVisits: clamp(raw.surprise?.minVisits, 3, 100, 10),
+      chancePct: clamp(raw.surprise?.chancePct, 1, 100, 10),
+      cooldownDays: clamp(raw.surprise?.cooldownDays, 7, 365, 60),
+      monthlyCap: clamp(raw.surprise?.monthlyCap, 1, 200, 10),
+    },
     referral: {
       enabled: raw.referral?.enabled ?? false,
       reward: raw.referral?.reward?.trim() || REFERRAL_PRESETS[b.kind as keyof typeof REFERRAL_PRESETS] || REFERRAL_PRESETS.other,
-      monthlyCap: Math.min(20, Math.max(1, raw.referral?.monthlyCap ?? 3)),
+      visitsRequired: clamp(raw.referral?.visitsRequired, 1, 20, 5),
+      whoGets: raw.referral?.whoGets === "both" ? "both" : "referrer",
+      approval: raw.referral?.approval === "manual" ? "manual" : "auto",
+      monthlyCap: clamp(raw.referral?.monthlyCap, 1, 20, 3),
     },
   };
 }

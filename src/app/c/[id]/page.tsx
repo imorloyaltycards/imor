@@ -1,9 +1,9 @@
-import { learnAppUrl } from "@/lib/url";
+import { appUrl, learnAppUrl } from "@/lib/url";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import type { Metadata } from "next";
 import { getBusiness, getCard } from "@/lib/store";
-import { availableRewards, rewardLine } from "@/lib/rewards";
+import { availableRewards, rewardLine, rewardSettings } from "@/lib/rewards";
 import { visitsToGo } from "@/lib/loyalty";
 import { appleConfigured, googleConfigured } from "@/lib/wallet";
 import { LoyaltyCard } from "@/components/LoyaltyCard";
@@ -11,6 +11,8 @@ import { LiveQr } from "@/components/LiveQr";
 import { PoweredBy } from "@/components/PoweredBy";
 import { CodeForm } from "@/components/CodeForm";
 import { messagesAction, protectAction } from "./actions";
+import { referralsOn, refCodeFor } from "@/lib/referral";
+import { ShareInvite } from "./ShareInvite";
 import { track } from "@/lib/metrics";
 
 export const metadata: Metadata = { title: "My card", robots: { index: false } };
@@ -31,6 +33,9 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
   const showApple = !isAndroid;
   const toGo = visitsToGo(card, b);
   const treats = await availableRewards(card.id);
+  const inviteOn = referralsOn(b) && card.total_visits >= 1;
+  const invite = inviteOn ? `${appUrl()}/${b.slug}?r=${await refCodeFor(card)}` : null;
+  const ref = rewardSettings(b).referral;
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center px-6 pb-12 pt-8">
@@ -123,6 +128,17 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
             cta="Protect my stamps"
             consentLabel={`Happy to get the odd offer from ${b.name} by email (optional)`}
           />
+        </section>
+      )}
+
+      {invite && (
+        <section className="panel mt-10 w-full text-center">
+          <h2 className="font-display text-xl font-semibold">Invite a friend 💜</h2>
+          <p className="mt-1 text-ink-soft">
+            When a friend gets their card with your link and visits {ref.visitsRequired} time{ref.visitsRequired === 1 ? "" : "s"} (on different days),{" "}
+            {ref.whoGets === "both" ? "you both get" : "you get"} a {ref.reward.toLowerCase()}.
+          </p>
+          <ShareInvite url={invite} text={`Get a ${b.name} loyalty card with my link`} />
         </section>
       )}
 

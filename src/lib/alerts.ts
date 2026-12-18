@@ -26,6 +26,7 @@ export const ALERT_LABEL: Record<string, string> = {
   staff_rapid: "Very fast stamping",
   undo_many: "Lots of undos",
   extras_high: "Lots of +1 extra stamps",
+  referral_many: "Lots of joins through one invite link",
 };
 
 export type Alert = {

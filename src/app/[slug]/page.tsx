@@ -7,6 +7,8 @@ import { createCard, getBusinessBySlug, getCard, joinStatus } from "@/lib/store"
 import { PoweredBy } from "@/components/PoweredBy";
 import { LoyaltyCard } from "@/components/LoyaltyCard";
 import { track } from "@/lib/metrics";
+import { findReferrer, flagBusyLink, referralAtJoin, referralsOn } from "@/lib/referral";
+import crypto from "node:crypto";
 
 /** Customer join page: the counter QR code points here. First name only, one button. */
 
@@ -15,8 +17,9 @@ export async function generateMetadata({ params }: PageProps<"/[slug]">): Promis
   return { title: b ? `Join ${b.name} rewards` : "Not found" };
 }
 
-export default async function JoinPage({ params }: PageProps<"/[slug]">) {
+export default async function JoinPage({ params, searchParams }: PageProps<"/[slug]">) {
   const { slug } = await params;
+  const ref = (await searchParams).r;
   await learnAppUrl();
   const b = await getBusinessBySlug(slug);
   if (!b) notFound();
@@ -26,6 +29,7 @@ export default async function JoinPage({ params }: PageProps<"/[slug]">) {
   if (existing && (await getCard(existing))) redirect(`/c/${existing}`);
 
   const status = await joinStatus(b);
+  const inviter = referralsOn(b) ? await findReferrer(b, ref) : null;
   track("join_page_view", b.id);
 
   async function join(formData: FormData) {
@@ -35,8 +39,18 @@ export default async function JoinPage({ params }: PageProps<"/[slug]">) {
     if (!biz || !name) redirect(`/${slug}`);
     const st = await joinStatus(biz);
     if (!st.ok) redirect(`/${slug}`);
-    const card = await createCard(biz, name);
-    (await cookies()).set(`imor_card_${biz.id}`, card.id, {
+    // A random id for this phone, so a referral from the same phone doesn't count.
+    const jar = await cookies();
+    let deviceId = jar.get("imor_dev")?.value ?? null;
+    if (!deviceId || !/^[a-f0-9]{32}$/.test(deviceId)) {
+      deviceId = crypto.randomBytes(16).toString("hex");
+      jar.set("imor_dev", deviceId, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 60 * 24 * 400, path: "/" });
+    }
+    const referrer = await findReferrer(biz, formData.get("r"));
+    const r = referralAtJoin(biz, referrer, deviceId, name);
+    const card = await createCard(biz, name, { referredBy: r.referredBy, referralState: r.state, deviceId });
+    if (referrer && r.referredBy) await flagBusyLink(biz, referrer);
+    jar.set(`imor_card_${biz.id}`, card.id, {
       httpOnly: true,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
@@ -61,6 +75,12 @@ export default async function JoinPage({ params }: PageProps<"/[slug]">) {
 
       {status.ok ? (
         <form action={join} className="mt-8 flex flex-col gap-4">
+          {inviter && (
+            <>
+              <input type="hidden" name="r" value={String(ref)} />
+              <p className="text-center text-lg">💜 {inviter.first_name} invited you</p>
+            </>
+          )}
           <label htmlFor="first_name" className="sr-only">
             Your first name
           </label>

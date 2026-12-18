@@ -24,7 +24,7 @@ export type StaffCardView = {
 };
 
 export type ScanView =
-  | { ok: true; card: StaffCardView; eventId: string; rewardJustEarned: boolean; bonusApplied?: string }
+  | { ok: true; card: StaffCardView; eventId: string; rewardJustEarned: boolean; bonusApplied?: string; surprise?: string; referral?: string }
   | { ok: false; error: "not_found" | "expired_code" | "already_today" | "too_soon" | "no_recent_visit" | "signed_out"; card?: StaffCardView; minutesLeft?: number; undoEventId?: string; maxPerDay?: number };
 
 const view = async (c: Card): Promise<StaffCardView> => ({
@@ -88,7 +88,7 @@ export async function extraStampAction(cardId: string): Promise<ScanView> {
 }
 
 async function toView(r: ScanResult, maxPerDay: number): Promise<ScanView> {
-  if (r.ok) return { ok: true, card: await view(r.card), eventId: r.eventId, rewardJustEarned: r.rewardJustEarned, bonusApplied: r.bonusApplied };
+  if (r.ok) return { ok: true, card: await view(r.card), eventId: r.eventId, rewardJustEarned: r.rewardJustEarned, bonusApplied: r.bonusApplied, surprise: r.surprise, referral: r.referral };
   return { ok: false, error: r.error, card: r.card ? await view(r.card) : undefined, minutesLeft: r.minutesLeft, undoEventId: r.undoEventId, maxPerDay };
 }
 

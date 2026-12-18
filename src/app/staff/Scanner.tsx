@@ -79,7 +79,15 @@ export function Scanner(p: Props) {
       setResult(r);
       setCard(r.card ?? null);
       setUndoId(r.ok ? r.eventId : (r.undoEventId ?? null));
-      setNotice(r.ok && r.bonusApplied ? "🎁 Bonus stamp added (their \"we miss you\" offer)" : null);
+      setNotice(
+        r.ok && r.surprise
+          ? `🎉 Surprise! ${r.card.firstName} just won: ${r.surprise}. Give it now or next time.`
+          : r.ok && r.referral
+            ? `💜 Refer a friend reward: ${r.referral}`
+            : r.ok && r.bonusApplied
+              ? "🎁 Bonus stamp added (their \"we miss you\" offer)"
+              : null,
+      );
       setNoticeBad(false);
       setAdded(r.ok ? 1 : 0);
     });

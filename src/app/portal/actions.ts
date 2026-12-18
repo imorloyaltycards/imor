@@ -263,3 +263,58 @@ export async function dismissAlertAction(alertId: string) {
   await dismissAlert(b.id, alertId);
   revalidatePath("/portal/staff");
 }
+
+export async function saveSurpriseAction(_p: FormState, fd: FormData): Promise<FormState> {
+  const b = await requireBusiness();
+  const { rewardSettings, saveRewardSettings } = await import("@/lib/rewards");
+  const { hasFeature } = await import("@/lib/plan");
+  const s = rewardSettings(b);
+  const n = (k: string, d: number) => parseInt(String(fd.get(k) ?? ""), 10) || d;
+  s.surprise = {
+    enabled: fd.get("enabled") === "1",
+    minVisits: n("minVisits", 10),
+    chancePct: n("chancePct", 10),
+    cooldownDays: n("cooldownDays", 60),
+    monthlyCap: n("monthlyCap", 10),
+  };
+  if (s.surprise.enabled && !hasFeature(b, "surprise")) return { error: "Surprise rewards are part of Premium." };
+  await saveRewardSettings(b.id, s);
+  revalidatePath("/portal", "layout");
+  return { ok: "Saved." };
+}
+
+export async function saveReferralAction(_p: FormState, fd: FormData): Promise<FormState> {
+  const b = await requireBusiness();
+  const { rewardSettings, saveRewardSettings } = await import("@/lib/rewards");
+  const { hasFeature } = await import("@/lib/plan");
+  const s = rewardSettings(b);
+  const n = (k: string, d: number) => parseInt(String(fd.get(k) ?? ""), 10) || d;
+  const reward = String(fd.get("reward") ?? "").trim().slice(0, 40);
+  if (!reward) return { error: "Type the reward." };
+  s.referral = {
+    enabled: fd.get("enabled") === "1",
+    reward,
+    visitsRequired: Math.min(20, Math.max(1, n("visitsRequired", 5))),
+    whoGets: fd.get("whoGets") === "both" ? "both" : "referrer",
+    approval: fd.get("approval") === "manual" ? "manual" : "auto",
+    monthlyCap: Math.min(20, Math.max(1, n("monthlyCap", 3))),
+  };
+  if (s.referral.enabled && !hasFeature(b, "referrals")) return { error: "Refer a friend is part of Premium." };
+  await saveRewardSettings(b.id, s);
+  revalidatePath("/portal", "layout");
+  return { ok: "Saved." };
+}
+
+export async function decideReferralAction(friendId: string, approve: boolean) {
+  const b = await requireBusiness();
+  const { decideReferral } = await import("@/lib/referral");
+  const { notifyCustomer } = await import("@/lib/notify");
+  const { getCard } = await import("@/lib/store");
+  const o = await decideReferral(b, friendId, approve);
+  if (o) {
+    const friend = (await getCard(friendId))!;
+    await notifyCustomer(b, o.referrer, `Thanks for recommending us to ${friend.first_name}! 🎁`, o.referrerReward);
+    if (o.friendReward) await notifyCustomer(b, friend, `Thanks for being a regular! 🎁`, o.friendReward);
+  }
+  revalidatePath("/portal/rewards");
+}

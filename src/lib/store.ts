@@ -6,7 +6,8 @@ import { onCardChanged } from "./wallet";
 import { RESERVED_SLUGS } from "./presets";
 import { track, trackNow } from "./metrics";
 import { takeBonusRewards } from "./rewards";
-import { rewardReferralOnFirstVisit } from "./referral";
+import { rewardReferralOnVisit } from "./referral";
+import { maybeSurprise } from "./surprise";
 import { checkSuspicious } from "./alerts";
 
 export type Business = {
@@ -179,7 +180,7 @@ export async function setCardWallet(cardId: string, wallet: "google" | "apple") 
 // ---------- Staff actions ----------
 
 export type ScanResult =
-  | { ok: true; card: Card; eventId: string; rewardJustEarned: boolean; bonusApplied?: string; referral?: string }
+  | { ok: true; card: Card; eventId: string; rewardJustEarned: boolean; bonusApplied?: string; referral?: string; surprise?: string }
   | { ok: false; error: "not_found" | "expired_code" | "already_today" | "too_soon" | "no_recent_visit"; card?: Card; minutesLeft?: number; undoEventId?: string };
 
 /**
@@ -246,8 +247,10 @@ async function addStamp(b: Business, cardId: string, staffId: string | null, sam
     let after = addVisit(before, rulesOf(b));
     // Treats worth bonus stamps (e.g. a We miss you offer) are used up automatically at the next real visit.
     const bonus = sameVisit ? null : await takeBonusRewards(t, b, c.id, { staffId, owner: staffId == null });
-    // Refer a friend: both get the reward on the friend's first real visit (checks inside).
-    const referral = sameVisit ? null : await rewardReferralOnFirstVisit(t, b, c, staffId);
+    // Refer a friend: reward once the friend has made enough visits on separate days (checks inside).
+    const referral = sameVisit ? null : await rewardReferralOnVisit(t, b, c, staffId);
+    // Surprise rewards: a random treat for regulars (owner's odds and limits).
+    const surprise = sameVisit ? null : await maybeSurprise(t, b, c, staffId);
     if (bonus) for (let i = 0; i < bonus.stamps; i++) after = addVisit(after, rulesOf(b));
     const [u] = await t<Card>(
       `update cards set stamps=$2, points=$3, rewards_available=$4, total_visits = total_visits + $5, last_visit_at = now(),
@@ -274,8 +277,11 @@ async function addStamp(b: Business, cardId: string, staffId: string | null, sam
       eventId: e.id,
       rewardJustEarned: after.rewards_available > before.rewards_available,
       bonusApplied: bonus?.stamps ? bonus.titles.join(", ") : undefined,
-      referral: referral ? `${referral.friendReward.title} for them and ${referral.referrer.first_name}` : undefined,
+      referral: referral
+        ? `${referral.referrerReward.title} for ${referral.referrer.first_name}${referral.friendReward ? ` and ${c.first_name}` : ""}`
+        : undefined,
       referralOutcome: referral,
+      surprise: surprise?.title,
     };
   });
   if (res.ok) {
@@ -283,7 +289,7 @@ async function addStamp(b: Business, cardId: string, staffId: string | null, sam
     if (res.referralOutcome) {
       const { notifyCustomer } = await import("./notify");
       const o = res.referralOutcome;
-      await notifyCustomer(b, o.referrer, `${res.card.first_name} came in. Thanks for recommending us! 🎁`, o.referrerReward);
+      await notifyCustomer(b, o.referrer, `Thanks for recommending us to ${res.card.first_name}! 🎁`, o.referrerReward);
     }
   } else await trackNow("scan_failed", b.id, "card" in res && res.card ? res.card.id : null, res.error, staffId);
   await checkSuspicious(b, { cardId: "card" in res && res.card ? res.card.id : null, staffId });
