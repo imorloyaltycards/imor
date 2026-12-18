@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { learnAppUrl } from "@/lib/url";
 import { notFound, redirect } from "next/navigation";
 import { cookies } from "next/headers";
@@ -86,6 +87,7 @@ export default async function JoinPage({ params }: PageProps<"/[slug]">) {
         Already have a card on another phone?
       </a>
       <PoweredBy className="mt-6" />
+      <Link href="/privacy" className="mt-2 text-center text-xs text-ink-soft underline-offset-4 hover:underline">Privacy</Link>
     </main>
   );
 }

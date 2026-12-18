@@ -23,4 +23,4 @@ export const KINDS = {
 export type Kind = keyof typeof KINDS;
 
 /** Slugs that clash with app pages. */
-export const RESERVED_SLUGS = new Set(["portal", "staff", "admin", "api", "c", "recover", "brand", "login", "signup", "app", "www", "help", "pricing"]);
+export const RESERVED_SLUGS = new Set(["portal", "staff", "admin", "api", "c", "recover", "brand", "login", "signup", "app", "www", "help", "pricing", "privacy", "terms"]);
