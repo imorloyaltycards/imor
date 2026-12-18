@@ -3,6 +3,7 @@ import "server-only";
 import fs from "node:fs";
 import { SignJWT, importPKCS8 } from "jose";
 import type { Business, Card } from "../store";
+import { activeOffer } from "../offer";
 import { progressLabel, rulesOf } from "./shared";
 
 /**
@@ -85,6 +86,8 @@ export function loyaltyObject(b: Business, c: Card) {
       },
     },
     textModulesData: [
+      ...(activeOffer(c) ? [{ id: "offer", header: "🎁 Your offer", body: `${activeOffer(c)!.text}. Show your card at the counter.` }] : []),
+      ...(c.message ? [{ id: "news", header: `From ${b.name}`, body: c.message }] : []),
       {
         id: "reward",
         header: "Your reward",
@@ -154,6 +157,14 @@ async function api(method: string, path: string, body?: unknown) {
 export async function updateObject(b: Business, c: Card) {
   const res = await api("PUT", `/loyaltyObject/${encodeURIComponent(objectId(c))}`, loyaltyObject(b, c));
   if (!res.ok && res.status !== 404) throw new Error(`Google update ${res.status}: ${await res.text()}`);
+}
+
+/** A message on the pass that also pops up as a phone notification (Google allows a few a day). */
+export async function addMessage(c: Card, header: string, body: string) {
+  const res = await api("POST", `/loyaltyObject/${encodeURIComponent(objectId(c))}/addMessage`, {
+    message: { id: `m${Date.now()}`, header, body, messageType: "TEXT_AND_NOTIFY" },
+  });
+  if (!res.ok && res.status !== 404) throw new Error(`Google message ${res.status}: ${await res.text()}`);
 }
 
 /** Create or update the shop's card design. */

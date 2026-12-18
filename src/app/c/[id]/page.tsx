@@ -2,14 +2,14 @@ import { learnAppUrl } from "@/lib/url";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import type { Metadata } from "next";
-import { getBusiness, getCard } from "@/lib/store";
+import { activeOffer, getBusiness, getCard } from "@/lib/store";
 import { visitsToGo } from "@/lib/loyalty";
 import { appleConfigured, googleConfigured } from "@/lib/wallet";
 import { LoyaltyCard } from "@/components/LoyaltyCard";
 import { LiveQr } from "@/components/LiveQr";
 import { PoweredBy } from "@/components/PoweredBy";
 import { CodeForm } from "@/components/CodeForm";
-import { protectAction } from "./actions";
+import { messagesAction, protectAction } from "./actions";
 import { track } from "@/lib/metrics";
 
 export const metadata: Metadata = { title: "My card", robots: { index: false } };
@@ -29,12 +29,24 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
   const showGoogle = !isIOS;
   const showApple = !isAndroid;
   const toGo = visitsToGo(card, b);
+  const offer = activeOffer(card);
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center px-6 pb-12 pt-8">
       {sp.new && (
         <div className="mb-6 w-full rounded-2xl bg-good/10 px-5 py-3 text-center text-lg font-medium text-good">
           Welcome, {card.first_name}! Your card is ready.
+        </div>
+      )}
+
+      {(card.message || offer) && (
+        <div className="mb-6 w-full rounded-2xl bg-soft px-5 py-4 text-center">
+          {card.message && <p className="text-lg">{card.message}</p>}
+          {offer && (
+            <p className="mt-2 text-lg font-semibold text-violet">
+              🎁 {offer.text} · until {offer.expires.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+            </p>
+          )}
         </div>
       )}
 
@@ -96,6 +108,12 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
           <CodeForm action={protectAction.bind(null, card.id)} doneText="Your stamps are protected." cta="Protect my stamps" />
         </section>
       )}
+
+      <form action={messagesAction.bind(null, card.id, !card.messages_opt_out)} className="mt-10">
+        <button className="text-sm text-ink-soft underline underline-offset-4">
+          {card.messages_opt_out ? `Messages from ${b.name} are off. Turn back on` : `Stop messages from ${b.name}`}
+        </button>
+      </form>
 
       <footer className="mt-auto pt-12">
         <PoweredBy />

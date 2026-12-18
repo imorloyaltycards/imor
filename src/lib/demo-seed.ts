@@ -39,5 +39,22 @@ export async function seedDemo() {
       }
     }
   }
+  // Customers who haven't been back, for the "We miss you" screen: [name, visits, days since last visit, days since joining].
+  if (!(await one("select 1 from cards where business_id = $1 and first_name = 'Chloe'", [b.id]))) {
+    for (const [name, visits, away, joined] of [
+      ["Chloe", 12, 6, 30],
+      ["Dan", 5, 9, 40],
+      ["Ellie", 3, 21, 50],
+      ["Femi", 8, 35, 90],
+      ["Hannah", 2, 60, 80],
+    ] as const) {
+      const c = await createCard(b, name);
+      await q(
+        `update cards set total_visits = $2, stamps = $2 % 10, last_visit_at = now() - make_interval(days => $3),
+           created_at = now() - make_interval(days => $4) where id = $1`,
+        [c.id, visits, away, joined],
+      );
+    }
+  }
   return b.id;
 }

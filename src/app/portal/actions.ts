@@ -153,3 +153,25 @@ export async function removeStaff(staffId: string) {
   await q("update staff set active = false where id = $1 and business_id = $2", [staffId, b.id]);
   revalidatePath("/portal/staff");
 }
+
+// ---------- We miss you ----------
+
+export async function winbackAction(_p: FormState, fd: FormData): Promise<FormState> {
+  const b = await requireBusiness();
+  const { sendWinback } = await import("@/lib/winback");
+  const ids = String(fd.get("card_ids") ?? "")
+    .split(",")
+    .filter((s) => /^[0-9a-f-]{36}$/i.test(s));
+  const message = String(fd.get("message") ?? "").trim().slice(0, 300);
+  const kind = String(fd.get("offer") ?? "none");
+  const itemText = String(fd.get("offer_text") ?? "").trim().slice(0, 40);
+  const days = int(fd.get("days"), 1, 60, 14);
+  if (!ids.length) return { error: "Pick at least one customer." };
+  if (!message) return { error: "Write a short message." };
+  if (kind === "item" && !itemText) return { error: "What's the offer? For example: Free cake." };
+  const offer = kind === "bonus" ? { kind: "bonus" as const } : kind === "item" ? { kind: "item" as const, text: itemText } : { kind: "none" as const };
+  const r = await sendWinback(b, ids, message, offer, days);
+  revalidatePath("/portal/winback");
+  if (!r.sent) return { error: "Nobody to send to: they were all messaged recently or turned messages off." };
+  return { ok: `Sent to ${r.sent} ${r.sent === 1 ? "customer" : "customers"}${r.skipped ? ` (${r.skipped} skipped: messaged recently or turned messages off)` : ""}.` };
+}

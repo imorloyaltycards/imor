@@ -8,6 +8,7 @@ const LINKS = [
   { href: "/portal/card", label: "My card", icon: "🎨" },
   { href: "/portal/staff", label: "Staff", icon: "👥" },
   { href: "/portal/customers", label: "Customers", icon: "⭐" },
+  { href: "/portal/winback", label: "We miss you", icon: "💌" },
 ];
 
 export function NavLinks() {

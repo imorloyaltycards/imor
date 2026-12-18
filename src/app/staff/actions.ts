@@ -5,7 +5,8 @@ import { q } from "@/lib/db";
 import { checkSecret } from "@/lib/crypto";
 import { learnAppUrl } from "@/lib/url";
 import { clearStaff, getOwner, getStaff, setStaffSession } from "@/lib/session";
-import { getBusiness, getBusinessBySlug, redeem, stamp, stampExtra, undo, type Card, type ScanResult } from "@/lib/store";
+import { activeOffer, getBusiness, getBusinessBySlug, redeem, stamp, stampExtra, undo, type Card, type ScanResult } from "@/lib/store";
+import { giveOffer } from "@/lib/winback";
 
 export type StaffCardView = {
   id: string;
@@ -15,10 +16,12 @@ export type StaffCardView = {
   rewards: number;
   visits: number;
   memberSince: string;
+  /** A "we miss you" gift to hand over (e.g. "Free cake"). Bonus-stamp offers are added automatically instead. */
+  offer: string | null;
 };
 
 export type ScanView =
-  | { ok: true; card: StaffCardView; eventId: string; rewardJustEarned: boolean }
+  | { ok: true; card: StaffCardView; eventId: string; rewardJustEarned: boolean; bonusApplied?: string }
   | { ok: false; error: "not_found" | "expired_code" | "already_today" | "too_soon" | "no_recent_visit" | "signed_out"; card?: StaffCardView; minutesLeft?: number; undoEventId?: string; maxPerDay?: number };
 
 const view = (c: Card): StaffCardView => ({
@@ -29,6 +32,10 @@ const view = (c: Card): StaffCardView => ({
   rewards: c.rewards_available,
   visits: c.total_visits,
   memberSince: new Date(c.created_at).toLocaleDateString("en-GB", { month: "short", year: "numeric" }),
+  offer: (() => {
+    const o = activeOffer(c);
+    return o && o.bonus === 0 ? o.text : null;
+  })(),
 });
 
 /** Staff on the till, or the owner (who can always stamp). */
@@ -79,7 +86,7 @@ export async function extraStampAction(cardId: string): Promise<ScanView> {
 }
 
 function toView(r: ScanResult, maxPerDay: number): ScanView {
-  if (r.ok) return { ok: true, card: view(r.card), eventId: r.eventId, rewardJustEarned: r.rewardJustEarned };
+  if (r.ok) return { ok: true, card: view(r.card), eventId: r.eventId, rewardJustEarned: r.rewardJustEarned, bonusApplied: r.bonusApplied };
   return { ok: false, error: r.error, card: r.card ? view(r.card) : undefined, minutesLeft: r.minutesLeft, undoEventId: r.undoEventId, maxPerDay };
 }
 
@@ -89,6 +96,15 @@ export async function redeemAction(cardId: string) {
   const b = (await getBusiness(w.businessId))!;
   const r = await redeem(b, cardId, w.staffId);
   return r ? { card: view(r.card), eventId: r.eventId } : null;
+}
+
+/** Staff hand over a "we miss you" gift. */
+export async function giveOfferAction(cardId: string) {
+  const w = await who();
+  if (!w) return null;
+  const b = (await getBusiness(w.businessId))!;
+  const c = await giveOffer(b, cardId);
+  return c ? view(c) : null;
 }
 
 export async function undoAction(eventId: string) {

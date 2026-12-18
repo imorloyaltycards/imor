@@ -14,7 +14,7 @@ create table if not exists businesses (
   id               uuid primary key default gen_random_uuid(),
   slug             text not null unique,            -- imor.co.uk/<slug>
   name             text not null,
-  kind             text not null default 'cafe',    -- cafe | restaurant | barber | nails | beauty | massage | drycleaner | other
+  kind             text not null default 'cafe',    -- cafe | restaurant | barber | nails | beauty | massage | drycleaner | carwash | other
   -- Card look
   logo_url         text,
   brand_color      text not null default '#2B1D14', -- card background
@@ -152,4 +152,34 @@ create table if not exists app_secrets (
 -- Added 18 Dec 2026: how often a customer can earn a stamp.
 -- max_stamps_per_day 0 = no daily limit; stamp_gap_minutes = wait between scans (0 = none).
 alter table businesses add column if not exists stamp_gap_minutes int not null default 0;
+
+-- Added 18 Dec 2026: "We miss you" messages and win-back offers.
+alter table cards add column if not exists message text;                       -- latest note from the shop (shown on the pass)
+alter table cards add column if not exists messages_opt_out boolean not null default false;
+alter table cards add column if not exists offer_text text;                    -- e.g. "+1 bonus stamp" or "Free cake"
+alter table cards add column if not exists offer_bonus int not null default 0; -- bonus stamps added automatically on the next visit
+alter table cards add column if not exists offer_expires_at timestamptz;
+alter table cards add column if not exists offer_campaign_id uuid;
+
+create table if not exists campaigns (
+  id               uuid primary key default gen_random_uuid(),
+  business_id      uuid not null references businesses(id) on delete cascade,
+  message          text not null,
+  offer_text       text,
+  offer_bonus      int  not null default 0,
+  offer_expires_at timestamptz,
+  sent             int  not null default 0,
+  created_at       timestamptz not null default now()
+);
+create index if not exists campaigns_business_idx on campaigns(business_id, created_at desc);
+
+create table if not exists campaign_recipients (
+  campaign_id   uuid not null references campaigns(id) on delete cascade,
+  card_id       uuid not null references cards(id) on delete cascade,
+  sent_at       timestamptz not null default now(),
+  came_back_at  timestamptz,
+  offer_used_at timestamptz,
+  primary key (campaign_id, card_id)
+);
+create index if not exists campaign_recipients_card_idx on campaign_recipients(card_id, sent_at desc);
 `;

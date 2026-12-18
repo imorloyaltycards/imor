@@ -5,6 +5,8 @@ import { addVisit, applyRuleChange, checkStamp, type Progress, type Rules } from
 import { onCardChanged } from "./wallet";
 import { RESERVED_SLUGS } from "./presets";
 import { track } from "./metrics";
+import { activeOffer } from "./offer";
+export { activeOffer };
 
 export type Business = {
   id: string;
@@ -47,6 +49,12 @@ export type Card = {
   last_visit_at: string | Date | null;
   wallet: "google" | "apple" | null;
   apple_auth_token: string | null;
+  message: string | null;
+  messages_opt_out: boolean;
+  offer_text: string | null;
+  offer_bonus: number;
+  offer_expires_at: string | Date | null;
+  offer_campaign_id: string | null;
   created_at: string | Date;
   updated_at: string | Date;
 };
@@ -157,7 +165,7 @@ export async function setCardWallet(cardId: string, wallet: "google" | "apple") 
 // ---------- Staff actions ----------
 
 export type ScanResult =
-  | { ok: true; card: Card; eventId: string; rewardJustEarned: boolean }
+  | { ok: true; card: Card; eventId: string; rewardJustEarned: boolean; bonusApplied?: string }
   | { ok: false; error: "not_found" | "expired_code" | "already_today" | "too_soon" | "no_recent_visit"; card?: Card; minutesLeft?: number; undoEventId?: string };
 
 /**
@@ -221,18 +229,41 @@ async function addStamp(b: Business, cardId: string, staffId: string | null, sam
         : { ok: false as const, error: "already_today" as const, card: c, undoEventId: last?.id };
     }
     const before = progressOf(c);
-    const after = addVisit(before, rulesOf(b));
+    let after = addVisit(before, rulesOf(b));
+    // "We miss you" offer with bonus stamps: added automatically on the next visit.
+    const offer = sameVisit ? null : activeOffer(c);
+    const bonus = offer && offer.bonus > 0 ? offer : null;
+    if (bonus) for (let i = 0; i < bonus.bonus; i++) after = addVisit(after, rulesOf(b));
     const [u] = await t<Card>(
-      `update cards set stamps=$2, points=$3, rewards_available=$4, total_visits = total_visits + $5, last_visit_at = now()
+      `update cards set stamps=$2, points=$3, rewards_available=$4, total_visits = total_visits + $5, last_visit_at = now(),
+         message = case when $5 = 1 then null else message end
+         ${bonus ? ", offer_text = null, offer_bonus = 0, offer_expires_at = null" : ""}
        where id = $1 returning *`,
       [c.id, after.stamps, after.points, after.rewards_available, sameVisit ? 0 : 1],
     );
+    if (!sameVisit) {
+      // Results for the owner: who came back after a message (within 30 days of it).
+      await t(
+        `update campaign_recipients set came_back_at = now()
+          where card_id = $1 and came_back_at is null and sent_at > now() - interval '30 days'`,
+        [c.id],
+      );
+      if (bonus && c.offer_campaign_id) {
+        await t("update campaign_recipients set offer_used_at = now() where card_id = $1 and campaign_id = $2", [c.id, c.offer_campaign_id]);
+      }
+    }
     const [e] = await t<{ id: string }>(
       `insert into events (business_id, card_id, staff_id, kind, stamps_delta, points_delta, rewards_delta, note)
        values ($1,$2,$3,'stamp',$4,$5,$6,$7) returning id`,
       [b.id, c.id, staffId, after.stamps - before.stamps, after.points - before.points, after.rewards_available - before.rewards_available, sameVisit ? "extra stamp" : null],
     );
-    return { ok: true as const, card: u, eventId: e.id, rewardJustEarned: after.rewards_available > before.rewards_available };
+    return {
+      ok: true as const,
+      card: u,
+      eventId: e.id,
+      rewardJustEarned: after.rewards_available > before.rewards_available,
+      bonusApplied: bonus ? bonus.text : undefined,
+    };
   });
   if (res.ok) await onCardChanged(b, res.card);
   else track("scan_failed", b.id, "card" in res && res.card ? res.card.id : null, res.error);

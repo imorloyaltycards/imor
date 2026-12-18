@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { extraStampAction, redeemAction, scanAction, undoAction, type ScanView, type StaffCardView } from "./actions";
+import { extraStampAction, giveOfferAction, redeemAction, scanAction, undoAction, type ScanView, type StaffCardView } from "./actions";
 
 /**
  * The staff screen. One job: point the camera at the customer's card.
@@ -58,7 +58,8 @@ export function Scanner(p: Props) {
       setResult(r);
       setCard(r.card ?? null);
       setUndoId(r.ok ? r.eventId : (r.undoEventId ?? null));
-      setNotice(null);
+      setNotice(r.ok && r.bonusApplied ? "🎁 Bonus stamp added (their \"we miss you\" offer)" : null);
+      setNoticeBad(false);
       setAdded(r.ok ? 1 : 0);
     });
   }, []);
@@ -149,6 +150,17 @@ export function Scanner(p: Props) {
       }
     });
 
+  const doGiveOffer = () =>
+    card &&
+    start(async () => {
+      const c = await giveOfferAction(card.id);
+      if (c) {
+        setCard(c);
+        setNotice("Offer given ✓");
+        setNoticeBad(false);
+      }
+    });
+
   const doRedeem = () =>
     card &&
     start(async () => {
@@ -228,6 +240,11 @@ export function Scanner(p: Props) {
               <div className="mt-4 text-2xl font-semibold">
                 {p.mode === "stamps" ? `${card.stamps} of ${p.stampsRequired}` : `${card.points} / ${p.pointsRequired} pts`}
               </div>
+              {card.offer && (
+                <button onClick={doGiveOffer} disabled={pending} className="btn-gold mt-5 w-full py-5 text-xl">
+                  🎁 Give offer: {card.offer}
+                </button>
+              )}
               {card.rewards > 0 && (
                 <button onClick={doRedeem} disabled={pending} className="btn-gold mt-5 w-full py-5 text-xl">
                   🎁 Give reward{card.rewards > 1 ? ` (${card.rewards} ready)` : ""}

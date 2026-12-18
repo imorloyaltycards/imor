@@ -1,7 +1,7 @@
 import "server-only";
 import { q } from "../db";
 import type { Business, Card } from "../store";
-import { googleConfigured, updateObject, upsertClass } from "./google";
+import { addMessage, googleConfigured, updateObject, upsertClass } from "./google";
 import { appleConfigured, pushUpdate } from "./apple";
 
 /** Called after any change to a card: keeps the pass on the customer's phone in sync. Never throws. */
@@ -33,6 +33,11 @@ export async function onBusinessChanged(b: Business) {
   } catch (e) {
     console.error("[wallet] business update failed", b.id, e);
   }
+}
+
+/** Google Wallet notification. (Apple shows the note via the pass update itself.) */
+export async function sendWalletMessage(_b: Business, c: Card, header: string, body: string) {
+  if (c.wallet === "google" && googleConfigured()) await addMessage(c, header, body);
 }
 
 export { googleConfigured, appleConfigured };

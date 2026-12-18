@@ -41,3 +41,11 @@ export async function recoverAction(slug: string, prev: CodeState, fd: FormData)
   });
   return { step: "done", cardId };
 }
+
+/** "Stop messages" / "Send me offers again" on the customer's card page. */
+export async function messagesAction(cardId: string, optOut: boolean) {
+  const { setOptOut } = await import("@/lib/winback");
+  const { revalidatePath } = await import("next/cache");
+  await setOptOut(cardId, optOut);
+  revalidatePath(`/c/${cardId}`);
+}

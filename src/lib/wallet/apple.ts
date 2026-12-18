@@ -6,6 +6,7 @@ import forge from "node-forge";
 import { APPLE_WWDR_G4 } from "./apple-wwdr";
 import { PKPass } from "passkit-generator";
 import type { Business, Card } from "../store";
+import { activeOffer } from "../offer";
 import { progressLabel, rulesOf, visitsToGo } from "./shared";
 
 /**
@@ -144,7 +145,11 @@ export async function buildPkpass(b: Business, c: Card & { apple_auth_token: str
     { key: "reward", label: "REWARD", value: b.reward_text },
   );
   pass.auxiliaryFields.push({ key: "togo", label: "TO GO", value: `${visitsToGo(c, r)} more visits` });
+  const offer = activeOffer(c);
+  if (offer) pass.auxiliaryFields.push({ key: "offer", label: "🎁 OFFER", value: offer.text });
   pass.backFields.push(
+    // Always present, so a new note from the shop counts as a change and shows on the lock screen.
+    { key: "news", label: `From ${b.name}`, value: c.message || "Thanks for visiting!", changeMessage: "%@" },
     { key: "code", label: "Card number", value: c.code },
     { key: "link", label: "Your card online", value: `${appUrl()}/c/${c.id}` },
     { key: "help", label: "Lost your phone?", value: "Add your email on your card page and we can move your stamps to a new phone." },
