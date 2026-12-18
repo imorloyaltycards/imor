@@ -634,13 +634,16 @@ export async function forgotPasswordAction(
     [o.id, await tokenHash(token)],
   );
   const { sendEmail } = await import("@/lib/email");
-  const link = `${await learnAppUrl()}/portal/reset?t=${token}`;
+  const { resetEmail } = await import("@/lib/security-emails");
+  const appUrl = await learnAppUrl();
+  const m = resetEmail({
+    appUrl,
+    firstName: o.name,
+    url: `${appUrl}/portal/reset?t=${token}`,
+    minutes: 60,
+  });
   try {
-    await sendEmail(
-      email,
-      "Reset your iMor password",
-      `Hi ${o.name.split(/\s+/)[0] || "there"},\n\nTap this link to choose a new password (it works for 1 hour):\n${link}\n\nIf you didn't ask for this, you can ignore this email. Your password hasn't changed.\n\niMor`,
-    );
+    await sendEmail(email, m.subject, m.text, { html: m.html });
   } catch (e) {
     console.error("[email] reset email failed:", e);
     return {

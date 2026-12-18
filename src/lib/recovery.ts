@@ -44,17 +44,31 @@ export async function sendCode(
       error: "Too many tries. Please wait a little while.",
     };
 
+  const firstName = (
+    await one<{ first_name: string }>(
+      "select first_name from cards where id = $1",
+      [cardId],
+    )
+  )?.first_name;
   const code = sixDigitCode();
   await q(
     "insert into email_codes (card_id, email, code_hash, expires_at) values ($1, $2, $3, now() + interval '15 minutes')",
     [cardId, email, hashSecret(code)],
   );
   try {
-    await sendEmail(
-      email,
-      `${code} is your ${b.name} card code`,
-      `Your code is ${code}\n\nIt works for 15 minutes. If you didn't ask for this, you can ignore this email.\n\n${b.name} · powered by iMor`,
-    );
+    const { cardCodeEmail } = await import("./security-emails");
+    const { learnAppUrl } = await import("./url");
+    const m = cardCodeEmail({
+      appUrl: await learnAppUrl(),
+      business: b,
+      firstName,
+      code,
+      minutes: 15,
+    });
+    await sendEmail(email, m.subject, m.text, {
+      html: m.html,
+      fromName: `${b.name} via iMor`,
+    });
   } catch (e) {
     console.error("[email] code email failed:", e);
     return {
