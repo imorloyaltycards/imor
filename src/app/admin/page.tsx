@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { rangeFor } from "@/lib/date-range-server";
+import { inRange } from "@/lib/date-range";
+import { DateRangePicker } from "@/components/DateRangePicker";
 import { notFound } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { one, q } from "@/lib/db";
@@ -137,8 +140,31 @@ async function testEmail(
   }
 }
 
-export default async function AdminPage() {
+export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const admin = await requireAdmin();
+  const range = await rangeFor("admin", await searchParams, { fallback: "30d" });
+  // Platform numbers for the chosen period (UK dates). Onboarding = owner finished the card step (kind chosen + first customer).
+  const stats = (await one<{
+    businesses: number;
+    with_customer: number;
+    customers: number;
+    visits: number;
+    plan_changes: number;
+    restricted: number;
+    premium_grants: number;
+  }>(
+    `select
+       (select count(*)::int from businesses where ${inRange("created_at", 1, 2)}) as businesses,
+       (select count(*)::int from businesses b where ${inRange("b.created_at", 1, 2)}
+          and exists (select 1 from cards c where c.business_id = b.id)) as with_customer,
+       (select count(*)::int from cards where ${inRange("created_at", 1, 2)}) as customers,
+       (select count(*)::int from events e where e.kind = 'stamp' and not e.undone
+          and coalesce(e.note,'') not in ('welcome bonus','extra stamp') and ${inRange("e.created_at", 1, 2)}) as visits,
+       (select count(*)::int from deals where ${inRange("created_at", 1, 2)}) as plan_changes,
+       (select count(*)::int from deals where status = 'restricted' and ${inRange("created_at", 1, 2)}) as restricted,
+       (select count(*)::int from deals where premium_until is not null and ${inRange("created_at", 1, 2)}) as premium_grants`,
+    [range.from, range.to],
+  ))!;
   const pv = await phoneVerification();
   const provider = textProviderReady();
   const shops = await q<
@@ -163,13 +189,15 @@ export default async function AdminPage() {
   >(
     `select b.*,
        (select count(*)::int from cards c where c.business_id = b.id) as customers,
-       (select count(*)::int from events e where e.business_id = b.id and e.kind = 'stamp' and not e.undone and e.created_at > now() - interval '30 days') as visits_30,
+       (select count(*)::int from events e where e.business_id = b.id and e.kind = 'stamp' and not e.undone
+          and coalesce(e.note,'') not in ('welcome bonus','extra stamp') and ${inRange("e.created_at", 1, 2)}) as visits_30,
        (select email from owners o where o.business_id = b.id limit 1) as owner_email,
        (select notes from deals d where d.business_id = b.id order by created_at desc limit 1) as last_note,
        coalesce((select json_agg(h) from (select created_at, plan, status, price_pence, price_locked, premium_until, free_days,
                                                  free_customer_cap, notes, set_by
                                             from deals d where d.business_id = b.id order by created_at desc limit 8) h), '[]'::json) as history
      from businesses b order by b.created_at desc`,
+    [range.from, range.to],
   );
 
   for (const s of shops)
@@ -184,6 +212,30 @@ export default async function AdminPage() {
         </Link>
       </div>
       <p className="mt-1 text-ink-soft">{shops.length} shops</p>
+
+      <section className="panel mt-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-semibold">Platform activity</h2>
+          <DateRangePicker screen="admin" value={range} today={range.today} />
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+          {[
+            ["Businesses registered", stats.businesses],
+            ["…of those with a customer", stats.with_customer],
+            ["Customers joined", stats.customers],
+            ["Recorded visits", stats.visits],
+            ["Plan / price changes", stats.plan_changes],
+            ["Set to restricted", stats.restricted],
+            ["Premium granted", stats.premium_grants],
+          ].map(([l, v]) => (
+            <div key={l as string} className="rounded-2xl bg-cream px-3 py-2">
+              <div className="font-display text-2xl font-semibold">{v}</div>
+              <div className="text-xs text-ink-soft">{l}</div>
+            </div>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-ink-soft">Billing isn&apos;t connected yet, so there are no payment or cancellation figures; &ldquo;restricted&rdquo; is the closest to a cancellation for now.</p>
+      </section>
 
       <form
         action={saveVerification}
@@ -287,7 +339,7 @@ export default async function AdminPage() {
                     : ""}
                 </span>
                 <span className="text-sm">{s.customers} customers</span>
-                <span className="text-sm">{s.visits_30} visits (30d)</span>
+                <span className="text-sm">{s.visits_30} visits ({range.key === "custom" ? "period" : range.label.toLowerCase()})</span>
                 <span className="text-sm">
                   £{(s.price_pence / 100).toFixed(2)}/mo
                 </span>

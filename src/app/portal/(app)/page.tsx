@@ -4,19 +4,11 @@ import { requireBusiness, requireOwner } from "@/lib/owner";
 import { one } from "@/lib/db";
 import { LoyaltyCard } from "@/components/LoyaltyCard";
 import { BarChart } from "@/components/BarChart";
-import {
-  atAGlance,
-  byWeekday,
-  COMPARE_LABEL,
-  compare,
-  growth,
-  opportunities,
-  PERIOD_LABEL,
-  PERIODS,
-  periodOf,
-  REGULAR_MIN_VISITS,
-  type Change,
-} from "@/lib/dashboard";
+import { atAGlance, byWeekday, COMPARE_TEXT, compare, growth, opportunities, REGULAR_MIN_VISITS, type Change, type CompareTo } from "@/lib/dashboard";
+import { rangeFor } from "@/lib/date-range-server";
+import { rangeText } from "@/lib/date-range";
+import { DateRangePicker } from "@/components/DateRangePicker";
+import { CompareSelect } from "./CompareSelect";
 import { hasFeature } from "@/lib/plan";
 
 export const metadata = { title: "Home" };
@@ -26,12 +18,12 @@ const greeting = () => {
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 };
 
-function ChangeLine({ ch, period }: { ch: Change; period: keyof typeof COMPARE_LABEL }) {
-  if (ch.kind === "none") return <div className="mt-2 text-xs text-ink-soft">Not enough data yet to compare</div>;
+function ChangeLine({ ch, cmp }: { ch: Change; cmp: CompareTo }) {
+  if (ch.kind === "none") return <div className="mt-2 text-xs text-ink-soft">Not enough data to compare</div>;
   const same = ch.pct === 0;
   return (
     <div className={`mt-2 text-xs font-medium ${same ? "text-ink-soft" : ch.pct > 0 ? "text-good" : "text-bad"}`}>
-      {same ? "Same as" : `${ch.pct > 0 ? "▲" : "▼"} ${Math.abs(ch.pct)}% vs`} {COMPARE_LABEL[period]} ({ch.prev})
+      {same ? "Same as" : `${ch.pct > 0 ? "▲" : "▼"} ${Math.abs(ch.pct)}% vs`} {COMPARE_TEXT[cmp]} ({ch.prev})
     </div>
   );
 }
@@ -39,9 +31,13 @@ function ChangeLine({ ch, period }: { ch: Change; period: keyof typeof COMPARE_L
 export default async function Dashboard({ searchParams }: PageProps<"/portal">) {
   const b = await requireBusiness();
   const o = await requireOwner();
-  const period = periodOf((await searchParams).p);
+  const sp = await searchParams;
+  const range = await rangeFor("home", sp, { fallback: "30d", earliest: new Date(b.created_at) });
+  const period = { key: range.key, from: range.from, to: range.to, label: range.label };
+  const canCompare = hasFeature(b, "comparisons");
+  const cmp: CompareTo = sp.cmp === "last_year" ? "last_year" : "previous";
   const [g, opps, months, week, owner, appUrl] = await Promise.all([
-    atAGlance(b, period),
+    atAGlance(b, period, cmp),
     opportunities(b),
     growth(b.id),
     byWeekday(b.id),
@@ -50,15 +46,17 @@ export default async function Dashboard({ searchParams }: PageProps<"/portal">) 
   ]);
   const first = owner?.name.trim().split(/\s+/)[0];
   const { cur, prev } = g;
-  const list = (show: string) => `/portal/customers?show=${show}&p=${period}`;
+  const list = (show: string) => `/portal/customers?show=${show}&range=${range.key}${range.key === "custom" ? `&from=${range.from}&to=${range.to}` : ""}`;
+  const inPeriod = range.key === "all" ? "since you started" : range.key === "custom" ? `${rangeText(range)}` : range.label.toLowerCase();
   const rewards = cur.stamp_rewards + cur.treats;
-  const empty = cur.customers === 0;
+  // "Get started" only when the business has no customers at all (not just none in this period).
+  const empty = (await one<{ n: number }>("select count(*)::int as n from cards where business_id = $1", [b.id]))!.n === 0;
 
   const cards = [
     {
       label: "Loyalty customers",
       value: cur.customers,
-      sub: `${cur.new_customers} joined ${PERIOD_LABEL[period].toLowerCase()}`,
+      sub: `${cur.new_customers} joined ${inPeriod}`,
       ch: compare(cur.new_customers, prev.new_customers, g.history),
       chNote: "new joins",
       href: list("new"),
@@ -74,7 +72,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/portal">) 
     {
       label: "First-timers who came back",
       value: g.cameBackSecond,
-      sub: g.firstTimers ? `of ${g.firstTimers} first visit${g.firstTimers === 1 ? "" : "s"} ${PERIOD_LABEL[period].toLowerCase()}` : "No first visits in this period",
+      sub: g.firstTimers ? `of ${g.firstTimers} first visit${g.firstTimers === 1 ? "" : "s"} ${inPeriod}` : "No first visits in this period",
       ch: null,
       href: list("second"),
     },
@@ -131,18 +129,14 @@ export default async function Dashboard({ searchParams }: PageProps<"/portal">) 
           </div>
         ) : (
           <>
-            <nav className="mt-6 flex gap-2 overflow-x-auto" aria-label="Time period">
-              {PERIODS.map((p) => (
-                <Link
-                  key={p}
-                  href={p === "30d" ? "/portal" : `/portal?p=${p}`}
-                  className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium ${p === period ? "bg-ink text-white" : "bg-soft text-ink-soft hover:text-violet"}`}
-                  aria-current={p === period ? "page" : undefined}
-                >
-                  {PERIOD_LABEL[p]}
-                </Link>
-              ))}
-            </nav>
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+              <DateRangePicker screen="home" value={range} today={range.today} />
+              {canCompare ? (
+                range.key !== "all" && <CompareSelect value={cmp} />
+              ) : (
+                <span className="text-xs text-ink-soft">Comparisons with earlier periods are part of Premium</span>
+              )}
+            </div>
 
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
               {cards.map((c) => (
@@ -150,13 +144,13 @@ export default async function Dashboard({ searchParams }: PageProps<"/portal">) 
                   <div className="text-sm font-medium text-ink-soft">{c.label}</div>
                   <div className="mt-1 font-display text-4xl font-semibold">{c.value}</div>
                   <div className="mt-1 text-xs text-ink-soft">{c.sub}</div>
-                  {c.ch && <ChangeLine ch={c.ch} period={period} />}
+                  {c.ch && canCompare && range.key !== "all" && <ChangeLine ch={c.ch} cmp={cmp} />}
                 </Link>
               ))}
             </div>
             {cur.visits === 0 && (
               <p className="mt-3 text-sm text-ink-soft">
-                No visits recorded {PERIOD_LABEL[period].toLowerCase()}. Scan customers&apos; cards at the till with{" "}
+                No visits recorded {inPeriod}. Scan customers&apos; cards at the till with{" "}
                 <Link href="/staff" className="text-violet underline underline-offset-4">
                   Scan a card
                 </Link>

@@ -1,5 +1,7 @@
 import { requireBusiness } from "@/lib/owner";
-import { rewardSettings, rewardStats } from "@/lib/rewards";
+import { rewardSettings, rewardStats, SOURCE_LABEL } from "@/lib/rewards";
+import { rangeFor } from "@/lib/date-range-server";
+import { DateRangePicker } from "@/components/DateRangePicker";
 import { RewardsForm } from "./RewardsForm";
 import { SurpriseForm } from "./SurpriseForm";
 import { ReferralForm } from "./ReferralForm";
@@ -11,24 +13,28 @@ import { hasFeature, onTrial } from "@/lib/plan";
 
 export const metadata = { title: "Rewards" };
 
-export default async function RewardsPage() {
+export default async function RewardsPage({ searchParams }: PageProps<"/portal/rewards">) {
   const b = await requireBusiness();
   const s = rewardSettings(b);
-  const stats = await rewardStats(b.id);
+  const range = await rangeFor("rewards", await searchParams, { fallback: "this_month", earliest: new Date(b.created_at) });
+  const stats = await rewardStats(b.id, range.from, range.to);
   const allowed = hasFeature(b, "treats");
   const refs = hasFeature(b, "referrals") ? await referralList(b.id) : [];
   const trial = onTrial(b);
   const tiles = [
-    { label: "Treats sent this month", value: stats.issued },
-    { label: "Waiting to be used", value: stats.available },
-    { label: "Used this month", value: stats.redeemed },
-    { label: "Expired unused", value: stats.expired },
+    { label: "Full-card rewards given", value: stats.full_cards },
+    { label: "Treats issued", value: stats.issued },
+    { label: "Treats used", value: stats.redeemed },
+    { label: "Waiting to be used (now)", value: stats.available },
   ];
   return (
     <div>
       <h1 className="font-display text-3xl font-semibold">Rewards 🎁</h1>
       <p className="mt-1 text-lg text-ink-soft">Surprise a regular with something free. It goes straight onto their card.</p>
-      <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mt-5">
+        <DateRangePicker screen="rewards" value={range} today={range.today} fallback="this_month" />
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {tiles.map((t) => (
           <div key={t.label} className="panel">
             <div className="font-display text-4xl font-semibold">{t.value}</div>
@@ -36,6 +42,31 @@ export default async function RewardsPage() {
           </div>
         ))}
       </div>
+      {stats.bySource.length > 0 ? (
+        <div className="mt-3 overflow-x-auto rounded-2xl border border-line bg-paper">
+          <table className="w-full min-w-[420px] text-left text-sm">
+            <thead className="text-ink-soft">
+              <tr>
+                <th className="px-4 py-2 font-medium">Type</th>
+                <th className="px-3 py-2 text-right font-medium">Issued</th>
+                <th className="px-4 py-2 text-right font-medium">Used</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stats.bySource.map((r) => (
+                <tr key={r.source} className="border-t border-line">
+                  <td className="px-4 py-2">{SOURCE_LABEL[r.source] ?? r.source}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{r.issued}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{r.redeemed}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="mt-2 text-sm text-ink-soft">No treats issued or used in this period.</p>
+      )}
+      <p className="mt-1 text-xs text-ink-soft">{stats.expired} treat{stats.expired === 1 ? "" : "s"} expired unused so far.</p>
       {hasFeature(b, "second_visit") && (
         <OccasionForm
           which="secondVisit"

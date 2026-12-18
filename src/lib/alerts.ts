@@ -1,3 +1,4 @@
+import { inRange } from "./date-range";
 import "server-only";
 import { one, q } from "./db";
 import type { Business } from "./store";
@@ -151,3 +152,12 @@ export const openAlerts = (businessId: string, limit = 20) =>
 export async function dismissAlert(businessId: string, id: string) {
   await q("update alerts set dismissed_at = now() where id = $1 and business_id = $2", [id, businessId]);
 }
+
+/** Alert history for a date range (open and dismissed), newest first, paged. */
+export const alertsIn = (businessId: string, from: string, to: string, limit = 25, offset = 0) =>
+  q<Alert>(
+    `select a.*, s.name as staff_name from alerts a left join staff s on s.id = a.staff_id
+      where a.business_id = $1 and ${inRange("a.created_at", 2, 3)}
+      order by a.created_at desc limit $4 offset $5`,
+    [businessId, from, to, limit, offset],
+  );

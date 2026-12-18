@@ -1,4 +1,5 @@
 import "server-only";
+import { inRange } from "./date-range";
 import { currentDeviceId } from "./actor";
 import { q, tx, type Q } from "./db";
 import type { Business } from "./store";
@@ -240,18 +241,38 @@ export async function takeBonusRewards(t: Q, b: Business, cardId: string, actor:
   return { stamps: rows.reduce((n, r) => n + r.bonus_stamps, 0), titles: rows.map((r) => r.title) };
 }
 
-/** Counts for the owner (this calendar month, UK time). */
-export async function rewardStats(businessId: string) {
-  const [s] = await q<{ issued: number; available: number; redeemed: number; expired: number }>(
+export const SOURCE_LABEL: Record<string, string> = {
+  personal: "Personal treats",
+  surprise: "Surprise rewards",
+  birthday: "Birthday rewards",
+  second_visit: "Second-visit rewards",
+  welcome_back: "We miss you offers",
+  referral: "Refer a friend",
+};
+
+/**
+ * Reward counts for the owner over a UK date range. "Waiting" and "expired unused" are as of now.
+ * Full-card loyalty rewards come from redeem events (not undone); treats from the rewards table.
+ */
+export async function rewardStats(businessId: string, from: string, to: string) {
+  const [s] = await q<{ issued: number; available: number; redeemed: number; expired: number; full_cards: number }>(
     `select
-       count(*) filter (where issued_at >= date_trunc('month', now() at time zone 'Europe/London') at time zone 'Europe/London')::int as issued,
+       count(*) filter (where ${inRange("issued_at", 2, 3)})::int as issued,
        count(*) filter (where ${AVAILABLE})::int as available,
-       count(*) filter (where state = 'redeemed' and redeemed_at >= date_trunc('month', now() at time zone 'Europe/London') at time zone 'Europe/London')::int as redeemed,
-       count(*) filter (where state = 'available' and expires_at <= now())::int as expired
+       count(*) filter (where state = 'redeemed' and ${inRange("redeemed_at", 2, 3)})::int as redeemed,
+       count(*) filter (where state = 'available' and expires_at <= now())::int as expired,
+       (select count(*)::int from events e where e.business_id = $1 and e.kind = 'redeem' and not e.undone and ${inRange("e.created_at", 2, 3)}) as full_cards
      from rewards where business_id = $1`,
-    [businessId],
+    [businessId, from, to],
   );
-  return s;
+  const bySource = await q<{ source: string; issued: number; redeemed: number }>(
+    `select source,
+            count(*) filter (where ${inRange("issued_at", 2, 3)})::int as issued,
+            count(*) filter (where state = 'redeemed' and ${inRange("redeemed_at", 2, 3)})::int as redeemed
+       from rewards where business_id = $1 group by source order by source`,
+    [businessId, from, to],
+  );
+  return { ...s, bySource: bySource.filter((r) => r.issued + r.redeemed > 0) };
 }
 
 /** Text for wallet passes and the card page: "Free cookie · until 24 Dec". */

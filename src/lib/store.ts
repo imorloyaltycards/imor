@@ -182,7 +182,7 @@ export async function createCard(
         [c.id, p.stamps, p.points, p.rewards_available],
       );
       await t(
-        `insert into events (business_id, card_id, kind, stamps_delta, note) values ($1,$2,'stamp',$3,'welcome bonus')`,
+        `insert into events (business_id, card_id, kind, stamps_delta, note, unit, units) values ($1,$2,'stamp',$3,'welcome bonus','stamps',$3)`,
         [b.id, c.id, p.stamps],
       );
       return u;
@@ -191,7 +191,7 @@ export async function createCard(
       // Points cards: a head start in points (not counted as visits).
       const pts = Math.min(headStart, Math.max(0, b.points_required - 1));
       const [u] = await t<Card>(`update cards set points=$2 where id=$1 returning *`, [c.id, pts]);
-      await t(`insert into events (business_id, card_id, kind, points_delta, note) values ($1,$2,'stamp',$3,'welcome bonus')`, [b.id, c.id, pts]);
+      await t(`insert into events (business_id, card_id, kind, points_delta, note, unit, units) values ($1,$2,'stamp',$3,'welcome bonus','points',$3)`, [b.id, c.id, pts]);
       return u;
     }
     return c;
@@ -300,9 +300,18 @@ async function addStamp(b: Business, cardId: string, staffId: string | null, sam
       );
     }
     const [e] = await t<{ id: string }>(
-      `insert into events (business_id, card_id, staff_id, kind, stamps_delta, points_delta, rewards_delta, note, device_id)
-       values ($1,$2,$3,'stamp',$4,$5,$6,$7,$8) returning id`,
-      [b.id, c.id, staffId, after.stamps - before.stamps, after.points - before.points, after.rewards_available - before.rewards_available, sameVisit ? "extra stamp" : null, currentDeviceId()],
+      `insert into events (business_id, card_id, staff_id, kind, stamps_delta, points_delta, rewards_delta, note, device_id, unit, units)
+       values ($1,$2,$3,'stamp',$4,$5,$6,$7,$8,$9,$10) returning id`,
+      [
+        b.id, c.id, staffId,
+        after.stamps - before.stamps, after.points - before.points, after.rewards_available - before.rewards_available,
+        sameVisit ? "extra stamp" : null, currentDeviceId(),
+        // What was actually awarded, in the card's unit at the time (kept even if the business later switches type).
+        b.mode === "points" ? "points" : "stamps",
+        b.mode === "points"
+          ? after.points - before.points + (after.rewards_available - before.rewards_available) * b.points_required
+          : after.stamps - before.stamps + (after.rewards_available - before.rewards_available) * b.stamps_required,
+      ],
     );
     return {
       ok: true as const,

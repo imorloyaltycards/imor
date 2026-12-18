@@ -3,12 +3,15 @@ import { KINDS, type Kind } from "@/lib/presets";
 import { bonusLabel, campaignResults, customersByAbsence, MESSAGE_GAP_DAYS, RESULT_WINDOW_DAYS } from "@/lib/winback";
 import { absencePeriods } from "@/lib/winback-copy";
 import { WinBack } from "./WinBack";
+import { rangeFor } from "@/lib/date-range-server";
+import { DateRangePicker } from "@/components/DateRangePicker";
 
 export const metadata = { title: "We miss you" };
 
-export default async function WinBackPage() {
+export default async function WinBackPage({ searchParams }: PageProps<"/portal/winback">) {
   const b = await requireBusiness();
-  const [customers, results] = await Promise.all([customersByAbsence(b.id), campaignResults(b.id)]);
+  const range = await rangeFor("winback", await searchParams, { fallback: "3m", earliest: new Date(b.created_at) });
+  const [customers, results] = await Promise.all([customersByAbsence(b.id), campaignResults(b.id, range)]);
   const missDays = KINDS[b.kind as Kind]?.missDays ?? 30;
   return (
     <div>
@@ -23,6 +26,7 @@ export default async function WinBackPage() {
         gapDays={MESSAGE_GAP_DAYS}
         windowDays={RESULT_WINDOW_DAYS}
         customers={customers}
+        rangeControl={<DateRangePicker screen="winback" value={range} today={range.today} fallback="3m" />}
         results={results.map((r) => ({ ...r, created_at: new Date(r.created_at).toISOString() }))}
       />
     </div>

@@ -5,6 +5,7 @@ import { KINDS, type Kind } from "./presets";
 import { MESSAGE_GAP_DAYS } from "./winback";
 import { rewardSettings } from "./rewards";
 import { hasFeature } from "./plan";
+import { previousPeriod, sameTimeLastYear, type RangeKey } from "./date-range";
 
 /**
  * Business dashboard numbers (brief: "iMor Business Dashboard Development Brief", 18 Dec 2026).
@@ -13,16 +14,9 @@ import { hasFeature } from "./plan";
  * Never invent a percentage: no earlier data, or an earlier count of 0, means "Not enough data yet".
  */
 
-export const PERIODS = ["today", "week", "month", "30d"] as const;
-export type Period = (typeof PERIODS)[number];
-export const PERIOD_LABEL: Record<Period, string> = { today: "Today", week: "This week", month: "This month", "30d": "Last 30 days" };
-export const COMPARE_LABEL: Record<Period, string> = {
-  today: "same time yesterday",
-  week: "same point last week",
-  month: "same point last month",
-  "30d": "the 30 days before",
-};
-export const periodOf = (v: unknown): Period => (PERIODS.includes(v as Period) ? (v as Period) : "30d");
+export type Period = { key: RangeKey; from: string; to: string; label: string };
+export type CompareTo = "previous" | "last_year";
+export const COMPARE_TEXT: Record<CompareTo, string> = { previous: "the period before", last_year: "the same dates last year" };
 
 /** A recorded visit: a real till scan. Not the welcome stamps, not a "+1 extra" in the same visit, not undone. */
 export const visitSql = (a: string) =>
@@ -33,21 +27,20 @@ export const REGULAR_MIN_VISITS = 2;
 
 type Win = { s: Date; e: Date; ps: Date; pe: Date };
 
-/** Current window [s, e=now) and the matched earlier window [ps, pe). */
-async function windows(p: Period): Promise<Win> {
+/**
+ * The chosen range as exact UTC instants [s, e) (e is "now" while the range runs to today), and the
+ * comparison window [ps, pe) of the same elapsed length: the period before, or the same dates a year earlier.
+ * UK dates are turned into instants by Postgres, so BST changes are handled.
+ */
+async function windows(p: Period, cmp: CompareTo = "previous"): Promise<Win> {
+  const prev = cmp === "last_year" ? sameTimeLastYear(p) : previousPeriod(p);
   const r = await one<Win>(
-    `with n as (select now() as now, now() at time zone 'Europe/London' as l),
-          b as (select now, l,
-                  case $1 when 'today' then date_trunc('day', l) when 'week' then date_trunc('week', l)
-                          when 'month' then date_trunc('month', l) else l - interval '30 days' end as ls,
-                  case $1 when 'today' then interval '1 day' when 'week' then interval '7 days'
-                          when 'month' then interval '1 month' else interval '30 days' end as step
-                  from n)
-     select ls at time zone 'Europe/London' as s, now as e,
-            (ls - step) at time zone 'Europe/London' as ps,
-            least((ls - step + (l - ls)) at time zone 'Europe/London', ls at time zone 'Europe/London') as pe
-       from b`,
-    [p],
+    `with x as (select ($1::date::timestamp at time zone 'Europe/London') as s,
+                       least(now(), ($2::date + 1)::timestamp at time zone 'Europe/London') as e,
+                       ($3::date::timestamp at time zone 'Europe/London') as ps,
+                       (($4::date + 1)::timestamp at time zone 'Europe/London') as pend)
+     select s, e, ps, least(pend, ps + (e - s)) as pe from x`,
+    [p.from, p.to, prev.from, prev.to],
   );
   return r!;
 }
@@ -92,6 +85,7 @@ export const missDaysOf = (b: Business) => KINDS[b.kind as Kind]?.missDays ?? 30
 
 export type Glance = {
   period: Period;
+  compareTo: CompareTo;
   cur: Counts;
   prev: Counts;
   /** false when the shop didn't exist yet at the start of the comparison period */
@@ -103,8 +97,8 @@ export type Glance = {
   cameBackSecond: number;
 };
 
-export async function atAGlance(b: Business, p: Period): Promise<Glance> {
-  const w = await windows(p);
+export async function atAGlance(b: Business, p: Period, cmp: CompareTo = "previous"): Promise<Glance> {
+  const w = await windows(p, cmp);
   const missDays = missDaysOf(b);
   const [cur, prev, rem, ft] = await Promise.all([
     countsBetween(b.id, w.s, w.e),
@@ -129,6 +123,7 @@ export async function atAGlance(b: Business, p: Period): Promise<Glance> {
   ]);
   return {
     period: p,
+    compareTo: cmp,
     cur,
     prev,
     history: new Date(b.created_at) <= new Date(w.ps),
@@ -154,7 +149,7 @@ export const LISTS = {
 export type ListKind = keyof typeof LISTS;
 export const listOf = (v: unknown): ListKind | null => (typeof v === "string" && v in LISTS ? (v as ListKind) : null);
 
-export async function customersFor(b: Business, list: ListKind, p: Period): Promise<Card[]> {
+export async function customersFor(b: Business, list: ListKind, p: Period, page = { limit: 300, offset: 0 }): Promise<Card[]> {
   const w = await windows(p);
   const inWin = (col: string) => `${col} >= $2 and ${col} < $3`;
   const where: Record<ListKind, string> = {
@@ -174,8 +169,8 @@ export async function customersFor(b: Business, list: ListKind, p: Period): Prom
   };
   return q<Card>(
     `select c.* from cards c where c.business_id = $1 and ${where[list]}
-      order by ${list === "regulars" ? "c.total_visits desc" : "coalesce(c.last_visit_at, c.created_at) desc"} limit 300`,
-    [b.id, w.s, w.e],
+      order by ${list === "regulars" ? "c.total_visits desc" : "coalesce(c.last_visit_at, c.created_at) desc"}, c.id limit $4 offset $5`,
+    [b.id, w.s, w.e, page.limit, page.offset],
   );
 }
 

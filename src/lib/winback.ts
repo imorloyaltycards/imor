@@ -1,4 +1,5 @@
 import "server-only";
+import { inRange } from "./date-range";
 import { one, q, tx } from "./db";
 import { getCard, type Business, type Card } from "./store";
 import { issueReward, type Reward } from "./rewards";
@@ -141,14 +142,15 @@ export type CampaignResult = {
 /** How long after a message a visit still counts in the results. */
 export const RESULT_WINDOW_DAYS = 14;
 
-export async function campaignResults(businessId: string, limit = 10) {
+export async function campaignResults(businessId: string, range?: { from: string; to: string }, limit = 25) {
   return q<CampaignResult>(
     `select c.id, c.created_at, c.message, c.offer_text, c.sent,
             (select count(*)::int from campaign_recipients r where r.campaign_id = c.id and r.came_back_at is not null
                 and r.came_back_at <= r.sent_at + make_interval(days => $3)) as came_back,
             c.created_at > now() - make_interval(days => $3) as counting,
             (select count(*)::int from campaign_recipients r where r.campaign_id = c.id and r.offer_used_at is not null) as offers_used
-       from campaigns c where c.business_id = $1 order by c.created_at desc limit $2`,
-    [businessId, limit, RESULT_WINDOW_DAYS],
+       from campaigns c where c.business_id = $1 ${range ? `and ${inRange("c.created_at", 4, 5)}` : ""}
+      order by c.created_at desc limit $2`,
+    range ? [businessId, limit, RESULT_WINDOW_DAYS, range.from, range.to] : [businessId, limit, RESULT_WINDOW_DAYS],
   );
 }

@@ -347,4 +347,13 @@ alter table metrics add column if not exists device_id uuid;
 alter table rewards add column if not exists issued_by_device uuid references devices(id) on delete set null;
 alter table rewards add column if not exists redeemed_by_device uuid references devices(id) on delete set null;
 alter table businesses add column if not exists switch_staff boolean not null default true;
+-- Original award per event ("stamps"/"points" and how many), kept even if the business later switches card type.
+alter table events add column if not exists unit text;
+alter table events add column if not exists units int;
+create index if not exists events_staff_idx on events(business_id, staff_id, created_at);
+create index if not exists events_device_idx on events(business_id, device_id, created_at);
+create index if not exists alerts_business_created_idx on alerts(business_id, created_at desc);
+create index if not exists cards_business_created_idx on cards(business_id, created_at);
+create index if not exists rewards_business_issued_idx on rewards(business_id, issued_at);
+create index if not exists rewards_business_redeemed_idx on rewards(business_id, redeemed_at);
 `;
