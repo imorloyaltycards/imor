@@ -23,7 +23,7 @@ export const FEATURE_PLAN: Record<PremiumFeature, Plan> = {
   double_stamps: "premium",
   monthly_report: "premium",
   referrals: "premium", // Asif 18 Dec: optional Premium, off by default
-  staff_insights: "standard",
+  staff_insights: "standard", // Asif 18 Dec: Standard (decided)
   second_visit: "standard", // Asif 18 Dec: Standard
 };
 
