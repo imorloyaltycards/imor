@@ -23,6 +23,7 @@ export default async function CardPage({ searchParams }: PageProps<"/portal/card
           points_required: b.points_required,
           points_per_visit: b.points_per_visit,
           max_stamps_per_day: b.max_stamps_per_day,
+          stamp_gap_minutes: b.stamp_gap_minutes,
           welcome_stamps: b.welcome_stamps,
         }}
         welcome={welcome}

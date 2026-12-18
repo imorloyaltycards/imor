@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { addVisit, applyRuleChange, canStampNow, ukDayKey, type Rules } from "./loyalty";
+import { addVisit, applyRuleChange, canStampNow, checkStamp, frequencyOf, ukDayKey, type Rules } from "./loyalty";
 
-const stamps10: Rules = { mode: "stamps", stamps_required: 10, points_per_visit: 10, points_required: 100, max_stamps_per_day: 1 };
+const stamps10: Rules = { mode: "stamps", stamps_required: 10, points_per_visit: 10, points_required: 100, max_stamps_per_day: 1, stamp_gap_minutes: 0 };
 const zero = { stamps: 0, points: 0, rewards_available: 0 };
 
 describe("addVisit", () => {
@@ -45,6 +45,21 @@ describe("daily limit", () => {
   it("allows 1 per day by default", () => {
     expect(canStampNow(0, stamps10)).toBe(true);
     expect(canStampNow(1, stamps10)).toBe(false);
+  });
+  it("every purchase: waits between scans and caps the day", () => {
+    const cafe = { ...stamps10, max_stamps_per_day: 3, stamp_gap_minutes: 30 };
+    expect(checkStamp(1, 10, cafe)).toEqual({ ok: false, reason: "too_soon", minutesLeft: 20 });
+    expect(checkStamp(1, 31, cafe)).toEqual({ ok: true });
+    expect(checkStamp(1, 1, cafe, { sameVisit: true })).toEqual({ ok: true });
+    expect(checkStamp(3, 120, cafe)).toEqual({ ok: false, reason: "daily_max" });
+    expect(checkStamp(3, 1, cafe, { sameVisit: true })).toEqual({ ok: false, reason: "daily_max" });
+  });
+  it("no limit", () => {
+    const free = { ...stamps10, max_stamps_per_day: 0, stamp_gap_minutes: 0 };
+    expect(checkStamp(50, 0, free)).toEqual({ ok: true });
+    expect(frequencyOf(free)).toBe("unlimited");
+    expect(frequencyOf(stamps10)).toBe("daily");
+    expect(frequencyOf({ max_stamps_per_day: 3, stamp_gap_minutes: 30 })).toBe("purchase");
   });
   it("uses UK time for the day boundary", () => {
     // 23:30 UTC on 30 June is 00:30 BST on 1 July

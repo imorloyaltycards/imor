@@ -5,7 +5,7 @@ import { q } from "@/lib/db";
 import { checkSecret } from "@/lib/crypto";
 import { learnAppUrl } from "@/lib/url";
 import { clearStaff, getOwner, getStaff, setStaffSession } from "@/lib/session";
-import { getBusiness, getBusinessBySlug, redeem, stamp, undo, type Card } from "@/lib/store";
+import { getBusiness, getBusinessBySlug, redeem, stamp, stampExtra, undo, type Card, type ScanResult } from "@/lib/store";
 
 export type StaffCardView = {
   id: string;
@@ -19,7 +19,7 @@ export type StaffCardView = {
 
 export type ScanView =
   | { ok: true; card: StaffCardView; eventId: string; rewardJustEarned: boolean }
-  | { ok: false; error: "not_found" | "expired_code" | "already_today" | "signed_out"; card?: StaffCardView };
+  | { ok: false; error: "not_found" | "expired_code" | "already_today" | "too_soon" | "no_recent_visit" | "signed_out"; card?: StaffCardView; minutesLeft?: number; undoEventId?: string; maxPerDay?: number };
 
 const view = (c: Card): StaffCardView => ({
   id: c.id,
@@ -67,9 +67,20 @@ export async function scanAction(raw: string): Promise<ScanView> {
   const w = await who();
   if (!w) return { ok: false, error: "signed_out" };
   const b = (await getBusiness(w.businessId))!;
-  const r = await stamp(b, raw, w.staffId);
+  return toView(await stamp(b, raw, w.staffId), b.max_stamps_per_day);
+}
+
+/** "+1": another stamp for the same purchase, e.g. coffees bought for friends. */
+export async function extraStampAction(cardId: string): Promise<ScanView> {
+  const w = await who();
+  if (!w) return { ok: false, error: "signed_out" };
+  const b = (await getBusiness(w.businessId))!;
+  return toView(await stampExtra(b, cardId, w.staffId), b.max_stamps_per_day);
+}
+
+function toView(r: ScanResult, maxPerDay: number): ScanView {
   if (r.ok) return { ok: true, card: view(r.card), eventId: r.eventId, rewardJustEarned: r.rewardJustEarned };
-  return { ok: false, error: r.error, card: r.card ? view(r.card) : undefined };
+  return { ok: false, error: r.error, card: r.card ? view(r.card) : undefined, minutesLeft: r.minutesLeft, undoEventId: r.undoEventId, maxPerDay };
 }
 
 export async function redeemAction(cardId: string) {

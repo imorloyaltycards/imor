@@ -62,9 +62,9 @@ export async function createBusiness(_p: FormState, fd: FormData): Promise<FormS
   const theme = THEMES.find((t) => t.id === preset.theme)!;
   const slug = await uniqueSlug(name);
   const [b] = await q<{ id: string }>(
-    `insert into businesses (slug, name, kind, brand_color, accent_color, reward_text, stamps_required)
-     values ($1,$2,$3,$4,$5,$6,$7) returning id`,
-    [slug, name, kind, theme.brand, theme.accent, preset.reward, preset.stamps],
+    `insert into businesses (slug, name, kind, brand_color, accent_color, reward_text, stamps_required, max_stamps_per_day, stamp_gap_minutes)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
+    [slug, name, kind, theme.brand, theme.accent, preset.reward, preset.stamps, preset.perDay, preset.gap],
   );
   await q("update owners set business_id = $2 where id = $1", [o.ownerId, b.id]);
   await setOwnerSession({ ownerId: o.ownerId, businessId: b.id, email: o.email });
@@ -122,7 +122,8 @@ export async function saveCard(_p: FormState, fd: FormData): Promise<FormState> 
     stamps_required: int(fd.get("stamps_required"), 2, 50, b.stamps_required),
     points_per_visit: int(fd.get("points_per_visit"), 1, 1000, b.points_per_visit),
     points_required: int(fd.get("points_required"), 1, 100000, b.points_required),
-    max_stamps_per_day: int(fd.get("max_stamps_per_day"), 1, 5, b.max_stamps_per_day),
+    max_stamps_per_day: int(fd.get("max_stamps_per_day"), 0, 20, b.max_stamps_per_day),
+    stamp_gap_minutes: int(fd.get("stamp_gap_minutes"), 0, 240, b.stamp_gap_minutes),
   };
   const fresh = (await getBusiness(b.id))!;
   const moved = await changeRules(fresh, next);

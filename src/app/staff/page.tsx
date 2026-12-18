@@ -39,6 +39,7 @@ export default async function StaffHome() {
         pointsRequired={b.points_required}
         rewardText={b.reward_text}
         accent={b.accent_color}
+        maxPerDay={b.max_stamps_per_day}
       />
     </main>
   );

@@ -1,22 +1,38 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { redeemAction, scanAction, undoAction, type ScanView, type StaffCardView } from "./actions";
+import { extraStampAction, redeemAction, scanAction, undoAction, type ScanView, type StaffCardView } from "./actions";
 
 /**
  * The staff screen. One job: point the camera at the customer's card.
  * The stamp is added the moment the code is read: no extra tap.
- * Then: big name (to check it's their card), progress, Undo, and Give reward if one is ready.
+ * Then: big name (to check it's their card), progress, Undo, "+1" for extra purchases, and Give reward if one is ready.
  */
 
-type Props = { mode: "stamps" | "points"; stampsRequired: number; pointsRequired: number; rewardText: string; accent: string };
+type Props = { mode: "stamps" | "points"; stampsRequired: number; pointsRequired: number; rewardText: string; accent: string; maxPerDay: number };
 
-const ERRORS: Record<string, { title: string; body: string }> = {
-  not_found: { title: "Card not found", body: "This isn't one of your shop's cards." },
-  expired_code: { title: "Code expired", body: "Ask them to open their card again. Screenshots don't work." },
-  already_today: { title: "Already stamped today", body: "One stamp per day." },
-  signed_out: { title: "Signed out", body: "Open your staff link and enter your PIN." },
-};
+function errorText(r: Extract<ScanView, { ok: false }>, fallbackMax: number): { title: string; body: string } {
+  const maxPerDay = r.maxPerDay ?? fallbackMax;
+  switch (r.error) {
+    case "not_found":
+      return { title: "Card not found", body: "This isn't one of your shop's cards." };
+    case "expired_code":
+      return { title: "Code expired", body: "Ask them to open their card again. Screenshots don't work." };
+    case "already_today":
+      return maxPerDay === 1
+        ? { title: "Already stamped today", body: "One stamp per day." }
+        : { title: "Daily limit reached", body: `Up to ${maxPerDay} stamps a day.` };
+    case "too_soon":
+      return { title: "Stamped a moment ago", body: `Next scan in ${r.minutesLeft ?? 1} min. Bought more? Tap +1.` };
+    case "no_recent_visit":
+      return { title: "Scan their card first", body: "+1 only works straight after a scan." };
+    default:
+      return { title: "Signed out", body: "Open your staff link and enter your PIN." };
+  }
+}
+
+/** Amber "hold on" rather than red "something is wrong". */
+const isLimit = (r: ScanView | null) => r?.ok === false && (r.error === "already_today" || r.error === "too_soon");
 
 export function Scanner(p: Props) {
   const video = useRef<HTMLVideoElement>(null);
@@ -25,6 +41,8 @@ export function Scanner(p: Props) {
   const [card, setCard] = useState<StaffCardView | null>(null);
   const [undoId, setUndoId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [added, setAdded] = useState(0);
+  const [noticeBad, setNoticeBad] = useState(false);
   const [typing, setTyping] = useState(false);
   const [camError, setCamError] = useState(false);
   const [pending, start] = useTransition();
@@ -39,8 +57,9 @@ export function Scanner(p: Props) {
       const r = await scanAction(raw);
       setResult(r);
       setCard(r.card ?? null);
-      setUndoId(r.ok ? r.eventId : null);
+      setUndoId(r.ok ? r.eventId : (r.undoEventId ?? null));
       setNotice(null);
+      setAdded(r.ok ? 1 : 0);
     });
   }, []);
 
@@ -69,6 +88,7 @@ export function Scanner(p: Props) {
     setCard(null);
     setUndoId(null);
     setNotice(null);
+    setAdded(0);
     busy.current = false;
     scanner.current?.start().catch(() => setCamError(true));
   };
@@ -80,6 +100,25 @@ export function Scanner(p: Props) {
       if (c) setCard(c);
       setUndoId(null);
       setNotice("Undone");
+      setNoticeBad(false);
+    });
+
+  const doExtra = () =>
+    card &&
+    start(async () => {
+      const r = await extraStampAction(card.id);
+      if (r.card) setCard(r.card);
+      if (r.ok) {
+        setResult(r);
+        setUndoId(r.eventId);
+        setAdded((n) => n + 1);
+        setNotice(r.rewardJustEarned ? "🎁 Reward unlocked!" : null);
+        setNoticeBad(false);
+      } else {
+        const e = errorText(r, p.maxPerDay);
+        setNotice(`${e.title}. ${e.body}`);
+        setNoticeBad(true);
+      }
     });
 
   const doRedeem = () =>
@@ -90,11 +129,14 @@ export function Scanner(p: Props) {
         setCard(r.card);
         setUndoId(r.eventId);
         setNotice(`Reward given: ${p.rewardText}`);
+        setNoticeBad(false);
       }
     });
 
   const showing = result !== null;
-  const err = result && !result.ok ? ERRORS[result.error] : null;
+  const err = result && !result.ok ? errorText(result, p.maxPerDay) : null;
+  const unit = p.mode === "stamps" ? "stamp" : "visit";
+  const canExtra = card && (result?.ok || (result?.ok === false && result.error === "too_soon"));
 
   return (
     <div className="flex flex-1 flex-col">
@@ -132,18 +174,18 @@ export function Scanner(p: Props) {
       {showing && (
         <div className="flex flex-1 flex-col">
           <div
-            className={`rounded-3xl p-6 text-center ${err ? (result?.ok === false && result.error === "already_today" ? "bg-gold/25" : "bg-bad/10") : "bg-good/10"}`}
+            className={`rounded-3xl p-6 text-center ${err ? (isLimit(result) ? "bg-gold/25" : "bg-bad/10") : "bg-good/10"}`}
           >
             {err ? (
               <>
-                <div className="text-5xl">{result?.ok === false && result.error === "already_today" ? "✋" : "⚠️"}</div>
+                <div className="text-5xl">{isLimit(result) ? "✋" : "⚠️"}</div>
                 <div className="mt-2 text-2xl font-semibold">{err.title}</div>
                 <div className="mt-1 text-ink-soft">{err.body}</div>
               </>
             ) : (
               <>
                 <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-good text-3xl text-white">✓</div>
-                <div className="mt-3 text-2xl font-semibold">Stamp added</div>
+                <div className="mt-3 text-2xl font-semibold">{added > 1 ? `${added} ${unit}s added` : `${unit === "stamp" ? "Stamp" : "Visit"} added`}</div>
               </>
             )}
           </div>
@@ -166,7 +208,13 @@ export function Scanner(p: Props) {
             </div>
           )}
 
-          {notice && <div className="mt-3 text-center text-lg font-medium text-good">{notice}</div>}
+          {notice && <div className={`mt-3 text-center text-lg font-medium ${noticeBad ? "text-bad" : "text-good"}`}>{notice}</div>}
+
+          {canExtra && (
+            <button onClick={doExtra} disabled={pending} className="btn-ghost mt-4 w-full py-4 text-xl">
+              +1 {unit} <span className="ml-1 text-base font-normal text-ink-soft">bought more</span>
+            </button>
+          )}
 
           <div className="mt-auto flex gap-3 pt-5">
             {undoId && (

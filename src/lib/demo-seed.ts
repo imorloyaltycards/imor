@@ -13,8 +13,8 @@ export async function seedDemo() {
   let b = await getBusinessBySlug(DEMO.slug);
   if (!b) {
     await q(
-      `insert into businesses (slug, name, kind, brand_color, accent_color, reward_text, stamps_required, trial_ends_at)
-       values ($1,'Larks Café','cafe','#543623','#F4CD91','Free coffee',10, now() + interval '90 days')`,
+      `insert into businesses (slug, name, kind, brand_color, accent_color, reward_text, stamps_required, max_stamps_per_day, stamp_gap_minutes, trial_ends_at)
+       values ($1,'Larks Café','cafe','#543623','#F4CD91','Free coffee',10, 3, 30, now() + interval '90 days')`,
       [DEMO.slug],
     );
     b = (await getBusinessBySlug(DEMO.slug))!;

@@ -4,9 +4,18 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { LoyaltyCard, type CardLook } from "@/components/LoyaltyCard";
 import { THEMES } from "@/lib/presets";
+import { frequencyOf, type StampFrequency } from "@/lib/loyalty";
 import { saveCard } from "../../actions";
 
-type Init = CardLook & { points_per_visit: number; max_stamps_per_day: number; welcome_stamps: number };
+type Init = CardLook & { points_per_visit: number; max_stamps_per_day: number; stamp_gap_minutes: number; welcome_stamps: number };
+
+const FREQUENCIES: { id: StampFrequency; icon: string; title: string; hint: string }[] = [
+  { id: "daily", icon: "📅", title: "Once a day", hint: "Barbers, salons" },
+  { id: "purchase", icon: "🧾", title: "Every purchase", hint: "Cafés, takeaways" },
+  { id: "unlimited", icon: "♾️", title: "No limit", hint: "Staff decide" },
+];
+const GAPS = [10, 30, 60];
+const CAPS = [2, 3, 5, 0];
 
 export function CardEditor({ initial, welcome }: { initial: Init; welcome: boolean }) {
   const [v, setV] = useState(initial);
@@ -116,6 +125,63 @@ export function CardEditor({ initial, welcome }: { initial: Init; welcome: boole
           )}
         </section>
 
+        {/* How often a customer can earn a stamp */}
+        <section>
+          <h2 className="label text-base">4. When do customers get a stamp?</h2>
+          <div className="grid grid-cols-3 gap-3">
+            {FREQUENCIES.map((f) => {
+              const active = frequencyOf(v) === f.id;
+              return (
+                <button
+                  type="button"
+                  key={f.id}
+                  onClick={() =>
+                    setV((s) =>
+                      f.id === "daily"
+                        ? { ...s, max_stamps_per_day: 1, stamp_gap_minutes: 0 }
+                        : f.id === "unlimited"
+                          ? { ...s, max_stamps_per_day: 0, stamp_gap_minutes: 0 }
+                          : frequencyOf(s) === "purchase"
+                            ? s
+                            : { ...s, max_stamps_per_day: 3, stamp_gap_minutes: 30 },
+                    )
+                  }
+                  className={`flex flex-col items-center gap-1 rounded-2xl border-2 p-4 text-center transition ${active ? "border-violet bg-soft shadow-md" : "border-line hover:border-ink-soft"}`}
+                >
+                  <span className="text-3xl">{f.icon}</span>
+                  <span className="font-semibold leading-tight">{f.title}</span>
+                  <span className="text-xs text-ink-soft">{f.hint}</span>
+                </button>
+              );
+            })}
+          </div>
+          {frequencyOf(v) === "purchase" && (
+            <div className="mt-4 grid gap-4">
+              <div>
+                <span className="label">Wait between scans</span>
+                <div className="flex gap-2">
+                  {GAPS.map((g) => (
+                    <button type="button" key={g} onClick={() => set("stamp_gap_minutes", g)} className={`btn flex-1 whitespace-nowrap border-2 px-2 ${v.stamp_gap_minutes === g ? "border-violet bg-soft" : "border-line"}`}>
+                      {g === 60 ? "1 hour" : `${g} min`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <span className="label">Most per day</span>
+                <div className="flex gap-2">
+                  {CAPS.map((c) => (
+                    <button type="button" key={c} onClick={() => set("max_stamps_per_day", c)} className={`btn flex-1 whitespace-nowrap border-2 px-2 ${v.max_stamps_per_day === c ? "border-violet bg-soft" : "border-line"}`}>
+                      {c === 0 ? "No max" : c}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+          <p className="mt-3 text-sm text-ink-soft">Buying for friends? Staff can tap +1 after scanning.</p>
+        </section>
+
         {/* Extras, tucked away so the main screen stays simple */}
         <section>
           <button type="button" onClick={() => setMore((m) => !m)} className="text-ink-soft underline underline-offset-4">
@@ -142,17 +208,13 @@ export function CardEditor({ initial, welcome }: { initial: Init; welcome: boole
                 <span className="label">Free stamps for joining</span>
                 <input type="number" min={0} max={5} value={v.welcome_stamps} onChange={(e) => set("welcome_stamps", +e.target.value)} className="field" />
               </label>
-              <label>
-                <span className="label">Max stamps per day</span>
-                <input type="number" min={1} max={5} value={v.max_stamps_per_day} onChange={(e) => set("max_stamps_per_day", +e.target.value)} className="field" />
-              </label>
             </div>
           )}
         </section>
       </div>
 
       {/* Everything the server needs, in one place */}
-      {(["name", "reward_text", "mode", "stamps_required", "points_per_visit", "points_required", "welcome_stamps", "max_stamps_per_day"] as const).map((k) => (
+      {(["name", "reward_text", "mode", "stamps_required", "points_per_visit", "points_required", "welcome_stamps", "max_stamps_per_day", "stamp_gap_minutes"] as const).map((k) => (
         <input key={k} type="hidden" name={k} value={String(v[k])} />
       ))}
 

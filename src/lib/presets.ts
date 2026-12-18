@@ -1,4 +1,8 @@
-/** Ready-made looks and sensible defaults, so an owner can be live in about a minute. */
+/**
+ * Ready-made looks and sensible defaults, so an owner can be live in about a minute.
+ * perDay/gap: how often a customer can earn a stamp (perDay 0 = no daily cap, gap = minutes between scans).
+ * Cafes: every purchase, 30 minutes apart, up to 3 a day. Appointment shops: once a day.
+ */
 
 export const THEMES = [
   { id: "espresso", label: "Espresso", brand: "#2B1D14", accent: "#E8B04B" },
@@ -10,14 +14,14 @@ export const THEMES = [
 ] as const;
 
 export const KINDS = {
-  cafe: { label: "Cafe", icon: "☕", reward: "Free coffee", stamps: 10, theme: "espresso" },
-  restaurant: { label: "Restaurant", icon: "🍽️", reward: "Free dessert", stamps: 5, theme: "bordeaux" },
-  barber: { label: "Barber", icon: "💈", reward: "Free haircut", stamps: 8, theme: "midnight" },
-  nails: { label: "Nail bar", icon: "💅", reward: "Free nail art", stamps: 6, theme: "blush" },
-  beauty: { label: "Beauty salon", icon: "💆", reward: "£10 off your next visit", stamps: 6, theme: "bordeaux" },
-  massage: { label: "Massage & spa", icon: "🪷", reward: "Free 15-minute upgrade", stamps: 6, theme: "sage" },
-  drycleaner: { label: "Dry cleaner", icon: "👔", reward: "Free shirt clean", stamps: 10, theme: "ocean" },
-  other: { label: "Something else", icon: "✨", reward: "Free treat", stamps: 10, theme: "sage" },
+  cafe: { label: "Cafe", icon: "☕", reward: "Free coffee", stamps: 10, theme: "espresso", perDay: 3, gap: 30 },
+  restaurant: { label: "Restaurant", icon: "🍽️", reward: "Free dessert", stamps: 5, theme: "bordeaux", perDay: 1, gap: 0 },
+  barber: { label: "Barber", icon: "💈", reward: "Free haircut", stamps: 8, theme: "midnight", perDay: 1, gap: 0 },
+  nails: { label: "Nail bar", icon: "💅", reward: "Free nail art", stamps: 6, theme: "blush", perDay: 1, gap: 0 },
+  beauty: { label: "Beauty salon", icon: "💆", reward: "£10 off your next visit", stamps: 6, theme: "bordeaux", perDay: 1, gap: 0 },
+  massage: { label: "Massage & spa", icon: "🪷", reward: "Free 15-minute upgrade", stamps: 6, theme: "sage", perDay: 1, gap: 0 },
+  drycleaner: { label: "Dry cleaner", icon: "👔", reward: "Free shirt clean", stamps: 10, theme: "ocean", perDay: 1, gap: 0 },
+  other: { label: "Something else", icon: "✨", reward: "Free treat", stamps: 10, theme: "sage", perDay: 1, gap: 0 },
 } as const;
 
 export type Kind = keyof typeof KINDS;

@@ -1,7 +1,7 @@
 import "server-only";
 import { one, q, tx, type Q } from "./db";
 import { newCardCode, newTotpSecret, verifyTotp } from "./crypto";
-import { addVisit, applyRuleChange, canStampNow, type Progress, type Rules } from "./loyalty";
+import { addVisit, applyRuleChange, checkStamp, type Progress, type Rules } from "./loyalty";
 import { onCardChanged } from "./wallet";
 import { RESERVED_SLUGS } from "./presets";
 import { track } from "./metrics";
@@ -20,6 +20,7 @@ export type Business = {
   points_per_visit: number;
   points_required: number;
   max_stamps_per_day: number;
+  stamp_gap_minutes: number;
   welcome_stamps: number;
   status: "trial" | "active" | "restricted";
   trial_ends_at: string | Date;
@@ -56,6 +57,7 @@ export const rulesOf = (b: Business): Rules => ({
   points_per_visit: b.points_per_visit,
   points_required: b.points_required,
   max_stamps_per_day: b.max_stamps_per_day,
+  stamp_gap_minutes: b.stamp_gap_minutes,
 });
 
 const progressOf = (c: Card): Progress => ({
@@ -156,7 +158,7 @@ export async function setCardWallet(cardId: string, wallet: "google" | "apple") 
 
 export type ScanResult =
   | { ok: true; card: Card; eventId: string; rewardJustEarned: boolean }
-  | { ok: false; error: "not_found" | "expired_code" | "already_today"; card?: Card };
+  | { ok: false; error: "not_found" | "expired_code" | "already_today" | "too_soon" | "no_recent_visit"; card?: Card; minutesLeft?: number; undoEventId?: string };
 
 /**
  * Parse what the staff scanner read. Formats:
@@ -182,14 +184,64 @@ export async function findCardForStaff(businessId: string, raw: string) {
   return { card, otpOk };
 }
 
-async function stampsToday(t: Q, cardId: string) {
-  const r = await t<{ n: number }>(
-    `select count(*)::int as n from events
-      where card_id = $1 and kind = 'stamp' and not undone and note is distinct from 'welcome bonus'
-        and (created_at at time zone 'Europe/London')::date = (now() at time zone 'Europe/London')::date`,
+/** Stamps earned today (UK day) and minutes since the last one, ignoring undone stamps and the welcome bonus. */
+async function recentStamps(t: Q, cardId: string) {
+  const r = await t<{ n: number; mins: number | null }>(
+    `select count(*) filter (where (created_at at time zone 'Europe/London')::date = (now() at time zone 'Europe/London')::date)::int as n,
+            (extract(epoch from now() - max(created_at)) / 60)::float8 as mins
+       from events
+      where card_id = $1 and kind = 'stamp' and not undone and note is distinct from 'welcome bonus'`,
     [cardId],
   );
-  return r[0]?.n ?? 0;
+  return { today: r[0]?.n ?? 0, minutesSinceLast: r[0]?.mins == null ? null : Number(r[0].mins) };
+}
+
+/** How long after a scan staff can still tap "+1" for the same purchase. */
+const SAME_VISIT_MINUTES = 10;
+
+/** Add one stamp inside a transaction, checking the shop's limits. */
+async function addStamp(b: Business, cardId: string, staffId: string | null, sameVisit: boolean) {
+  const res = await tx(async (t) => {
+    const [c] = await t<Card>("select * from cards where id = $1 and business_id = $2 for update", [cardId, b.id]);
+    if (!c) return { ok: false as const, error: "not_found" as const };
+    const recent = await recentStamps(t, c.id);
+    if (sameVisit && (recent.minutesSinceLast == null || recent.minutesSinceLast > SAME_VISIT_MINUTES)) {
+      return { ok: false as const, error: "no_recent_visit" as const, card: c };
+    }
+    const check = checkStamp(recent.today, recent.minutesSinceLast, rulesOf(b), { sameVisit });
+    if (!check.ok) {
+      // Still let staff undo the last stamp if it was a mistake (same 15-minute window as undo()).
+      const [last] = await t<{ id: string }>(
+        `select id from events where card_id = $1 and kind = 'stamp' and not undone and note is distinct from 'welcome bonus'
+           and created_at > now() - interval '15 minutes' order by created_at desc limit 1`,
+        [c.id],
+      );
+      return check.reason === "too_soon"
+        ? { ok: false as const, error: "too_soon" as const, card: c, minutesLeft: check.minutesLeft, undoEventId: last?.id }
+        : { ok: false as const, error: "already_today" as const, card: c, undoEventId: last?.id };
+    }
+    const before = progressOf(c);
+    const after = addVisit(before, rulesOf(b));
+    const [u] = await t<Card>(
+      `update cards set stamps=$2, points=$3, rewards_available=$4, total_visits = total_visits + $5, last_visit_at = now()
+       where id = $1 returning *`,
+      [c.id, after.stamps, after.points, after.rewards_available, sameVisit ? 0 : 1],
+    );
+    const [e] = await t<{ id: string }>(
+      `insert into events (business_id, card_id, staff_id, kind, stamps_delta, points_delta, rewards_delta, note)
+       values ($1,$2,$3,'stamp',$4,$5,$6,$7) returning id`,
+      [b.id, c.id, staffId, after.stamps - before.stamps, after.points - before.points, after.rewards_available - before.rewards_available, sameVisit ? "extra stamp" : null],
+    );
+    return { ok: true as const, card: u, eventId: e.id, rewardJustEarned: after.rewards_available > before.rewards_available };
+  });
+  if (res.ok) await onCardChanged(b, res.card);
+  else track("scan_failed", b.id, "card" in res && res.card ? res.card.id : null, res.error);
+  return res as ScanResult;
+}
+
+/** Staff tap "+1" after a scan: another stamp for the same purchase (e.g. coffees for friends). */
+export async function stampExtra(b: Business, cardId: string, staffId: string | null): Promise<ScanResult> {
+  return addStamp(b, cardId, staffId, true);
 }
 
 export async function stamp(b: Business, raw: string, staffId: string | null): Promise<ScanResult> {
@@ -203,26 +255,7 @@ export async function stamp(b: Business, raw: string, staffId: string | null): P
     return { ok: false, error: "expired_code", card };
   }
 
-  const res = await tx(async (t) => {
-    const [c] = await t<Card>("select * from cards where id = $1 for update", [card.id]);
-    if (!canStampNow(await stampsToday(t, c.id), rulesOf(b))) return { ok: false as const, error: "already_today" as const, card: c };
-    const before = progressOf(c);
-    const after = addVisit(before, rulesOf(b));
-    const [u] = await t<Card>(
-      `update cards set stamps=$2, points=$3, rewards_available=$4, total_visits = total_visits + 1, last_visit_at = now()
-       where id = $1 returning *`,
-      [c.id, after.stamps, after.points, after.rewards_available],
-    );
-    const [e] = await t<{ id: string }>(
-      `insert into events (business_id, card_id, staff_id, kind, stamps_delta, points_delta, rewards_delta)
-       values ($1,$2,$3,'stamp',$4,$5,$6) returning id`,
-      [b.id, c.id, staffId, after.stamps - before.stamps, after.points - before.points, after.rewards_available - before.rewards_available],
-    );
-    return { ok: true as const, card: u, eventId: e.id, rewardJustEarned: after.rewards_available > before.rewards_available };
-  });
-  if (res.ok) await onCardChanged(b, res.card);
-  else track("scan_failed", b.id, res.card?.id ?? null, res.error);
-  return res;
+  return addStamp(b, card.id, staffId, false);
 }
 
 export async function redeem(b: Business, cardId: string, staffId: string | null) {
@@ -247,7 +280,7 @@ export async function redeem(b: Business, cardId: string, staffId: string | null
 /** Undo a stamp or redemption made in the last 15 minutes (staff mis-taps). */
 export async function undo(b: Business, eventId: string) {
   const res = await tx(async (t) => {
-    const [e] = await t<{ id: string; card_id: string; kind: string; stamps_delta: number; points_delta: number; rewards_delta: number }>(
+    const [e] = await t<{ id: string; card_id: string; kind: string; note: string | null; stamps_delta: number; points_delta: number; rewards_delta: number }>(
       `select * from events where id = $1 and business_id = $2 and not undone
          and kind in ('stamp','redeem') and created_at > now() - interval '15 minutes' for update`,
       [eventId, b.id],
@@ -257,9 +290,9 @@ export async function undo(b: Business, eventId: string) {
       `update cards set stamps = greatest(0, stamps - $2), points = greatest(0, points - $3),
          rewards_available = greatest(0, rewards_available - $4),
          rewards_redeemed = rewards_redeemed - case when $5 = 'redeem' then 1 else 0 end,
-         total_visits = total_visits - case when $5 = 'stamp' then 1 else 0 end
+         total_visits = total_visits - case when $5 = 'stamp' and $6::text is distinct from 'extra stamp' then 1 else 0 end
        where id = $1 returning *`,
-      [e.card_id, e.stamps_delta, e.points_delta, e.rewards_delta, e.kind],
+      [e.card_id, e.stamps_delta, e.points_delta, e.rewards_delta, e.kind, e.note],
     );
     await t("update events set undone = true where id = $1", [e.id]);
     await t(`insert into events (business_id, card_id, kind, note) values ($1,$2,'undo',$3)`, [b.id, e.card_id, e.id]);
@@ -277,8 +310,8 @@ export async function changeRules(b: Business, next: Rules) {
   const changed: Card[] = [];
   await tx(async (t) => {
     await t(
-      `update businesses set mode=$2, stamps_required=$3, points_per_visit=$4, points_required=$5, max_stamps_per_day=$6 where id=$1`,
-      [b.id, next.mode, next.stamps_required, next.points_per_visit, next.points_required, next.max_stamps_per_day],
+      `update businesses set mode=$2, stamps_required=$3, points_per_visit=$4, points_required=$5, max_stamps_per_day=$6, stamp_gap_minutes=$7 where id=$1`,
+      [b.id, next.mode, next.stamps_required, next.points_per_visit, next.points_required, next.max_stamps_per_day, next.stamp_gap_minutes],
     );
     const cards = await t<Card>("select * from cards where business_id = $1 for update", [b.id]);
     for (const c of cards) {

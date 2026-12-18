@@ -10,7 +10,10 @@ export type Rules = {
   stamps_required: number;
   points_per_visit: number;
   points_required: number;
+  /** 0 = no daily limit. */
   max_stamps_per_day: number;
+  /** Minutes a customer must wait between scans (0 = no wait). */
+  stamp_gap_minutes: number;
 };
 
 export type Progress = {
@@ -72,8 +75,32 @@ export function ukDayKey(d: Date): string {
   }).format(d);
 }
 
+export type StampCheck = { ok: true } | { ok: false; reason: "daily_max" } | { ok: false; reason: "too_soon"; minutesLeft: number };
+
+/**
+ * Can this card get another stamp right now?
+ * - Daily cap (UK day), 0 = no cap.
+ * - Wait between scans, so one purchase can't be scanned twice. Skipped when staff
+ *   add extra stamps for the same purchase (e.g. coffees for friends); those still count toward the cap.
+ */
+export function checkStamp(stampsToday: number, minutesSinceLast: number | null, r: Rules, opts: { sameVisit?: boolean } = {}): StampCheck {
+  if (r.max_stamps_per_day > 0 && stampsToday >= r.max_stamps_per_day) return { ok: false, reason: "daily_max" };
+  if (!opts.sameVisit && r.stamp_gap_minutes > 0 && minutesSinceLast != null && minutesSinceLast < r.stamp_gap_minutes) {
+    return { ok: false, reason: "too_soon", minutesLeft: Math.max(1, Math.ceil(r.stamp_gap_minutes - minutesSinceLast)) };
+  }
+  return { ok: true };
+}
+
 export function canStampNow(stampsToday: number, r: Rules): boolean {
-  return stampsToday < r.max_stamps_per_day;
+  return checkStamp(stampsToday, null, r).ok;
+}
+
+/** The three choices owners see. */
+export type StampFrequency = "daily" | "purchase" | "unlimited";
+export function frequencyOf(r: Pick<Rules, "max_stamps_per_day" | "stamp_gap_minutes">): StampFrequency {
+  if (r.max_stamps_per_day === 1) return "daily";
+  if (r.max_stamps_per_day === 0 && r.stamp_gap_minutes === 0) return "unlimited";
+  return "purchase";
 }
 
 /** Text shown on the pass and the web card, e.g. "7 of 10" or "70 / 100 pts". */

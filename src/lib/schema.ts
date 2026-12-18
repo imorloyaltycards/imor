@@ -148,4 +148,8 @@ create table if not exists app_secrets (
   name  text primary key,
   value text not null
 );
+
+-- Added 18 Dec 2026: how often a customer can earn a stamp.
+-- max_stamps_per_day 0 = no daily limit; stamp_gap_minutes = wait between scans (0 = none).
+alter table businesses add column if not exists stamp_gap_minutes int not null default 0;
 `;
