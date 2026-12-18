@@ -75,7 +75,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/portal/log
         ) : (
           <>
             New to iMor?{" "}
-            <Link href="/portal/login?new=1" className="font-semibold text-ink hover:underline">
+            <Link href="/portal/login?new=1" className="font-semibold text-violet hover:underline">
               Start your free trial
             </Link>
           </>
