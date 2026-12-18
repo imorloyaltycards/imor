@@ -3,6 +3,7 @@ import { rewardSettings, rewardStats } from "@/lib/rewards";
 import { RewardsForm } from "./RewardsForm";
 import { SurpriseForm } from "./SurpriseForm";
 import { ReferralForm } from "./ReferralForm";
+import { OccasionForm } from "./OccasionForm";
 import { referralList, REFERRAL_STATE_LABEL } from "@/lib/referral";
 import { decideReferralAction } from "../../actions";
 import Link from "next/link";
@@ -35,6 +36,17 @@ export default async function RewardsPage() {
           </div>
         ))}
       </div>
+      {hasFeature(b, "second_visit") && (
+        <OccasionForm
+          which="secondVisit"
+          title="Second-visit reward 👋"
+          description="After someone's first visit, they get a treat for coming back soon. It works from the next day."
+          daysLabel="They have to come back within"
+          dayOptions={[3, 7, 14]}
+          initial={{ enabled: s.secondVisit.enabled, reward: s.secondVisit.reward, days: s.secondVisit.days }}
+          note="Once per customer. It shows on their card and in their Wallet straight after the first scan."
+        />
+      )}
       {allowed ? (
         <>
           {trial && b.plan !== "premium" && (
@@ -44,6 +56,17 @@ export default async function RewardsPage() {
             </p>
           )}
           <RewardsForm initial={s.personal} />
+          {hasFeature(b, "birthday") && (
+            <OccasionForm
+              which="birthday"
+              title="Birthday treat 🎂"
+              description="Customers can tell you their birthday (day and month only). On the day, a treat lands on their card."
+              daysLabel="They can use it for"
+              dayOptions={[7, 14, 30]}
+              initial={{ enabled: s.birthday.enabled, reward: s.birthday.reward, days: s.birthday.validDays }}
+              note="Once a year. We only ask for birthdays while this is on. Customers set it once; you can correct it on their page."
+            />
+          )}
           {hasFeature(b, "surprise") && <SurpriseForm initial={s.surprise} treats={s.personal.presets} />}
           {hasFeature(b, "referrals") && <ReferralForm initial={s.referral} />}
           {refs.length > 0 && (

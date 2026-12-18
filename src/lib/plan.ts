@@ -11,7 +11,7 @@
  * Treats already on a customer's card can still be used, and settings are kept for if they upgrade again.
  */
 export type Plan = "standard" | "premium";
-export type PremiumFeature = "treats" | "surprise" | "birthday" | "double_stamps" | "monthly_report" | "referrals" | "staff_insights";
+export type PremiumFeature = "treats" | "surprise" | "birthday" | "double_stamps" | "monthly_report" | "referrals" | "staff_insights" | "second_visit";
 
 /**
  * Which plan each feature needs. Staff activity/fraud checks: plan not decided yet, so Standard (everyone) for now.
@@ -24,6 +24,7 @@ export const FEATURE_PLAN: Record<PremiumFeature, Plan> = {
   monthly_report: "premium",
   referrals: "premium", // Asif 18 Dec: optional Premium, off by default
   staff_insights: "standard",
+  second_visit: "standard", // Asif 18 Dec: Standard
 };
 
 type PlanFields = { plan?: string | null; status: string; trial_ends_at: string | Date; premium_until?: string | Date | null };
@@ -37,6 +38,7 @@ export const FEATURE_LABEL: Record<PremiumFeature, string> = {
   monthly_report: "Monthly performance email",
   referrals: "Refer a friend",
   staff_insights: "Staff activity and fraud checks",
+  second_visit: "Second-visit reward",
 };
 
 export const planOf = (b: PlanFields): Plan => (b.plan === "premium" ? "premium" : "standard");

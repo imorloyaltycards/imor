@@ -160,9 +160,21 @@ export async function addStaff(_p: FormState, fd: FormData): Promise<FormState> 
   return { ok: `${name} added.` };
 }
 
+/** "Has left": their PIN stops working at once and their till session ends. Their name stays on past stamps. */
 export async function removeStaff(staffId: string) {
   const b = await requireBusiness();
   await q("update staff set active = false where id = $1 and business_id = $2", [staffId, b.id]);
+  revalidatePath("/portal/staff");
+}
+
+/** Bring someone back with a new PIN (their old one may have been taken by someone else since). */
+export async function reactivateStaff(staffId: string, fd: FormData) {
+  const b = await requireBusiness();
+  const pin = String(fd.get("pin") ?? "");
+  if (!/^\d{4}$/.test(pin)) redirect("/portal/staff?e=pin4");
+  const others = await q<{ pin_hash: string }>("select pin_hash from staff where business_id = $1 and active", [b.id]);
+  if (others.some((o) => checkSecret(pin, o.pin_hash))) redirect("/portal/staff?e=pintaken");
+  await q("update staff set active = true, pin_hash = $3 where id = $1 and business_id = $2", [staffId, b.id, hashSecret(pin)]);
   revalidatePath("/portal/staff");
 }
 
@@ -317,4 +329,53 @@ export async function decideReferralAction(friendId: string, approve: boolean) {
     if (o.friendReward) await notifyCustomer(b, friend, `Thanks for being a regular! 🎁`, o.friendReward);
   }
   revalidatePath("/portal/rewards");
+}
+
+export async function saveOccasionAction(which: "secondVisit" | "birthday", _p: FormState, fd: FormData): Promise<FormState> {
+  const b = await requireBusiness();
+  const { rewardSettings, saveRewardSettings } = await import("@/lib/rewards");
+  const { hasFeature } = await import("@/lib/plan");
+  const s = rewardSettings(b);
+  const enabled = fd.get("enabled") === "1";
+  const reward = String(fd.get("reward") ?? "").trim().slice(0, 40);
+  const days = parseInt(String(fd.get("days") ?? ""), 10);
+  if (enabled && !reward) return { error: "Type the treat." };
+  if (which === "secondVisit") {
+    if (enabled && !hasFeature(b, "second_visit")) return { error: "Not on your plan." };
+    s.secondVisit = { enabled, reward: reward || s.secondVisit.reward, days: [3, 7, 14].includes(days) ? days : 7 };
+  } else {
+    if (enabled && !hasFeature(b, "birthday")) return { error: "Birthday treats are part of Premium." };
+    s.birthday = { enabled, reward: reward || s.birthday.reward, validDays: [7, 14, 30].includes(days) ? days : 14 };
+  }
+  await saveRewardSettings(b.id, s);
+  revalidatePath("/portal", "layout");
+  return { ok: "Saved." };
+}
+
+/** Owner corrects a customer's birthday (customers can only set it once). Kept on record with the reason. */
+export async function correctBirthdayAction(cardId: string, fd: FormData) {
+  const b = await requireBusiness();
+  const { validBirthday } = await import("@/lib/occasions");
+  const day = Number(fd.get("day"));
+  const month = Number(fd.get("month"));
+  const reason = String(fd.get("reason") ?? "").trim().slice(0, 200) || "Corrected by owner";
+  const clear = fd.get("clear") === "1";
+  if (!clear && !validBirthday(day, month)) return;
+  const [c] = await q<{ birthday_day: number | null; birthday_month: number | null }>(
+    "select birthday_day, birthday_month from cards where id = $1 and business_id = $2",
+    [cardId, b.id],
+  );
+  if (!c) return;
+  // A corrected birthday counts from now, so it can't unlock a treat for a birthday that just passed.
+  await q(
+    "update cards set birthday_day = $2, birthday_month = $3, birthday_set_at = now(), birthday_prompt_done = true where id = $1",
+    [cardId, clear ? null : day, clear ? null : month],
+  );
+  await q("insert into card_changes (card_id, field, old_value, new_value, reason) values ($1,'birthday',$2,$3,$4)", [
+    cardId,
+    c.birthday_day ? `${c.birthday_day}/${c.birthday_month}` : null,
+    clear ? null : `${day}/${month}`,
+    reason,
+  ]);
+  revalidatePath(`/portal/customers/${cardId}`);
 }

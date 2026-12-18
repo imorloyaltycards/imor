@@ -80,8 +80,12 @@ export function Scanner(p: Props) {
       setCard(r.card ?? null);
       setUndoId(r.ok ? r.eventId : (r.undoEventId ?? null));
       setNotice(
-        r.ok && r.surprise
+        r.ok && r.birthday
+          ? `🎂 It's ${r.card.firstName}'s birthday week! ${r.birthday} is on their card.`
+          : r.ok && r.surprise
           ? `🎉 Surprise! ${r.card.firstName} just won: ${r.surprise}. Give it now or next time.`
+          : r.ok && r.secondVisit
+            ? `👋 First visit! Their second-visit treat is on their card: ${r.secondVisit}.`
           : r.ok && r.referral
             ? `💜 Refer a friend reward: ${r.referral}`
             : r.ok && r.bonusApplied

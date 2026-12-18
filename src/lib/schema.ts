@@ -260,7 +260,8 @@ alter table cards add column if not exists referred_by uuid references cards(id)
 alter table cards add column if not exists referral_state text;           -- pending | rewarded | refused:<why>
 alter table cards add column if not exists device_id text;                -- random id of the phone that joined
 alter table rewards drop constraint if exists rewards_source_check;
-alter table rewards add constraint rewards_source_check check (source in ('personal','welcome_back','surprise','birthday','referral'));
+alter table rewards add constraint rewards_source_check check (source in ('personal','welcome_back','surprise','birthday','referral','second_visit'));
+alter table rewards add column if not exists usable_from timestamptz; -- e.g. second-visit treat: from the next day
 
 -- Added 18 Dec 2026: customer mobile number (Asif). Join = first name + mobile. Stored UNVERIFIED for the pilot;
 -- verification (SMS/WhatsApp one-time code) is built but switched off at platform level.
@@ -273,6 +274,19 @@ alter table cards add column if not exists phone_verify_method text check (phone
 alter table cards add column if not exists verify_snoozed_until timestamptz; -- "Remind me later"
 alter table cards add column if not exists birthday_day int check (birthday_day between 1 and 31);
 alter table cards add column if not exists birthday_month int check (birthday_month between 1 and 12);
+alter table cards add column if not exists birthday_set_at timestamptz;          -- locked once set; owner can correct
+alter table cards add column if not exists birthday_prompt_done boolean not null default false; -- answered or "Maybe later"
+-- Owner corrections to customer details (e.g. birthday), kept for the record.
+create table if not exists card_changes (
+  id         uuid primary key default gen_random_uuid(),
+  card_id    uuid not null references cards(id) on delete cascade,
+  field      text not null,
+  old_value  text,
+  new_value  text,
+  reason     text,
+  by_owner   boolean not null default true,
+  created_at timestamptz not null default now()
+);
 create index if not exists cards_phone_idx on cards(business_id, phone);
 -- Prepared, NOT used yet: one iMor identity across shops, linked only after the number is verified.
 -- Each shop's card (stamps, visits, consent) stays separate; the shop only ever sees its own card.

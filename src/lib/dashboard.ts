@@ -98,12 +98,15 @@ export type Glance = {
   history: boolean;
   needReminder: number;
   missDays: number;
+  /** First visit in this period, and how many of them came back on a later day (so far). */
+  firstTimers: number;
+  cameBackSecond: number;
 };
 
 export async function atAGlance(b: Business, p: Period): Promise<Glance> {
   const w = await windows(p);
   const missDays = missDaysOf(b);
-  const [cur, prev, rem] = await Promise.all([
+  const [cur, prev, rem, ft] = await Promise.all([
     countsBetween(b.id, w.s, w.e),
     countsBetween(b.id, w.ps, w.pe),
     one<{ n: number }>(
@@ -111,8 +114,29 @@ export async function atAGlance(b: Business, p: Period): Promise<Glance> {
         where business_id = $1 and total_visits >= $2 and last_visit_at < now() - make_interval(days => $3)`,
       [b.id, REGULAR_MIN_VISITS, missDays],
     ),
+    one<{ first: number; back: number }>(
+      `with firsts as (
+         select v.card_id, min(v.created_at) as first_at from events v
+          where v.business_id = $1 and ${visitSql("v")} group by v.card_id
+         having min(v.created_at) >= $2 and min(v.created_at) < $3)
+       select count(*)::int as first,
+              count(*) filter (where exists (
+                select 1 from events v2 where v2.card_id = f.card_id and ${visitSql("v2")}
+                   and (v2.created_at at time zone 'Europe/London')::date > (f.first_at at time zone 'Europe/London')::date))::int as back
+         from firsts f`,
+      [b.id, w.s, w.e],
+    ),
   ]);
-  return { period: p, cur, prev, history: new Date(b.created_at) <= new Date(w.ps), needReminder: rem!.n, missDays };
+  return {
+    period: p,
+    cur,
+    prev,
+    history: new Date(b.created_at) <= new Date(w.ps),
+    needReminder: rem!.n,
+    missDays,
+    firstTimers: ft!.first,
+    cameBackSecond: ft!.back,
+  };
 }
 
 /* ---------- Lists behind each card ---------- */
@@ -125,6 +149,7 @@ export const LISTS = {
   offer: "Came back after an offer",
   nearly: "One visit from a reward",
   regulars: "Your best regulars lately",
+  second: "First visit, then came back",
 } as const;
 export type ListKind = keyof typeof LISTS;
 export const listOf = (v: unknown): ListKind | null => (typeof v === "string" && v in LISTS ? (v as ListKind) : null);
@@ -143,6 +168,9 @@ export async function customersFor(b: Business, list: ListKind, p: Period): Prom
                     where r.card_id = c.id and (k.offer_text is not null or k.offer_bonus > 0) and ${inWin("r.came_back_at")})`,
     nearly: `${nearlySql(b)} and $2::timestamptz is not null and $3::timestamptz is not null`,
     regulars: `${regularsSql()} and $2::timestamptz is not null and $3::timestamptz is not null`,
+    second: `(select min(v.created_at) from events v where v.card_id = c.id and ${visitSql("v")}) >= $2
+             and (select min(v.created_at) from events v where v.card_id = c.id and ${visitSql("v")}) < $3
+             and (select count(distinct (v.created_at at time zone 'Europe/London')::date) from events v where v.card_id = c.id and ${visitSql("v")}) >= 2`,
   };
   return q<Card>(
     `select c.* from cards c where c.business_id = $1 and ${where[list]}

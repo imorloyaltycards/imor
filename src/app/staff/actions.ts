@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { q } from "@/lib/db";
 import { checkSecret } from "@/lib/crypto";
 import { learnAppUrl } from "@/lib/url";
-import { clearStaff, getOwner, getStaff, setStaffSession } from "@/lib/session";
+import { clearStaff, getOwner, getActiveStaff, setStaffSession } from "@/lib/session";
 import { getBusiness, getBusinessBySlug, getCard, redeem, stamp, stampExtra, undo, type Card, type ScanResult } from "@/lib/store";
 import { hasFeature } from "@/lib/plan";
 import { availableRewards, canSendTreat, issueReward, redeemReward, rewardLine, rewardSettings } from "@/lib/rewards";
@@ -24,7 +24,7 @@ export type StaffCardView = {
 };
 
 export type ScanView =
-  | { ok: true; card: StaffCardView; eventId: string; rewardJustEarned: boolean; bonusApplied?: string; surprise?: string; referral?: string }
+  | { ok: true; card: StaffCardView; eventId: string; rewardJustEarned: boolean; bonusApplied?: string; surprise?: string; referral?: string; secondVisit?: string; birthday?: string }
   | { ok: false; error: "not_found" | "expired_code" | "already_today" | "too_soon" | "no_recent_visit" | "signed_out"; card?: StaffCardView; minutesLeft?: number; undoEventId?: string; maxPerDay?: number };
 
 const view = async (c: Card): Promise<StaffCardView> => ({
@@ -35,14 +35,14 @@ const view = async (c: Card): Promise<StaffCardView> => ({
   rewards: c.rewards_available,
   visits: c.total_visits,
   memberSince: new Date(c.created_at).toLocaleDateString("en-GB", { month: "short", year: "numeric" }),
-  treats: (await availableRewards(c.id))
+  treats: (await availableRewards(c.id, undefined, { usableNow: true }))
     .filter((r) => r.bonus_stamps === 0)
     .map((r) => ({ id: r.id, title: r.title, line: rewardLine(r), message: r.message })),
 });
 
 /** Staff on the till, or the owner (who can always stamp). */
 async function who() {
-  const s = await getStaff();
+  const s = await getActiveStaff();
   if (s) return { businessId: s.businessId, staffId: s.staffId as string | null };
   const o = await getOwner();
   if (o?.businessId) return { businessId: o.businessId, staffId: null };
@@ -88,7 +88,7 @@ export async function extraStampAction(cardId: string): Promise<ScanView> {
 }
 
 async function toView(r: ScanResult, maxPerDay: number): Promise<ScanView> {
-  if (r.ok) return { ok: true, card: await view(r.card), eventId: r.eventId, rewardJustEarned: r.rewardJustEarned, bonusApplied: r.bonusApplied, surprise: r.surprise, referral: r.referral };
+  if (r.ok) return { ok: true, card: await view(r.card), eventId: r.eventId, rewardJustEarned: r.rewardJustEarned, bonusApplied: r.bonusApplied, surprise: r.surprise, referral: r.referral, secondVisit: r.secondVisit, birthday: r.birthday };
   return { ok: false, error: r.error, card: r.card ? await view(r.card) : undefined, minutesLeft: r.minutesLeft, undoEventId: r.undoEventId, maxPerDay };
 }
 

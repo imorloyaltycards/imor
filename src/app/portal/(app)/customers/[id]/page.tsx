@@ -5,7 +5,8 @@ import { requireBusiness } from "@/lib/owner";
 import { q } from "@/lib/db";
 import { getCard } from "@/lib/store";
 import { rewardLine, rewardSettings, type Reward } from "@/lib/rewards";
-import { cancelTreatAction, ownerReverseAction } from "../../../actions";
+import { cancelTreatAction, correctBirthdayAction, ownerReverseAction } from "../../../actions";
+import { MONTHS } from "@/lib/occasions";
 import { missDaysOf } from "@/lib/dashboard";
 import { prettyUkMobile } from "@/lib/phone";
 import { SendTreat } from "./SendTreat";
@@ -174,6 +175,37 @@ export default async function CustomerPage({ params }: PageProps<"/portal/custom
                 )}
               </div>
             ))}
+          </div>
+        </section>
+      )}
+
+      {(c.birthday_day || (hasFeature(b, "birthday") && s.birthday.enabled)) && (
+        <section className="mt-8">
+          <h2 className="label text-base">Birthday</h2>
+          <div className="panel">
+            <p>{c.birthday_day && c.birthday_month ? `🎂 ${c.birthday_day} ${MONTHS[c.birthday_month - 1]}` : "Not given"}</p>
+            <details className="mt-2 text-sm">
+              <summary className="cursor-pointer text-ink-soft underline underline-offset-4">Correct it</summary>
+              <form action={correctBirthdayAction.bind(null, c.id)} className="mt-2 flex flex-wrap items-end gap-2">
+                <select name="day" defaultValue={c.birthday_day ?? 1} className="field w-24 py-2">
+                  {Array.from({ length: 31 }, (_, i) => (
+                    <option key={i} value={i + 1}>
+                      {i + 1}
+                    </option>
+                  ))}
+                </select>
+                <select name="month" defaultValue={c.birthday_month ?? 1} className="field w-40 py-2">
+                  {MONTHS.map((m, i) => (
+                    <option key={m} value={i + 1}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+                <input name="reason" placeholder="Why? e.g. customer typed it wrong" className="field flex-1 py-2" />
+                <button className="btn-ghost py-2">Save</button>
+              </form>
+              <p className="mt-1 text-ink-soft">Customers can only set their birthday once. Your change is kept on record.</p>
+            </details>
           </div>
         </section>
       )}

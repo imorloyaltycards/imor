@@ -72,6 +72,13 @@ export default async function Dashboard({ searchParams }: PageProps<"/portal">) 
       href: list("returning"),
     },
     {
+      label: "First-timers who came back",
+      value: g.cameBackSecond,
+      sub: g.firstTimers ? `of ${g.firstTimers} first visit${g.firstTimers === 1 ? "" : "s"} ${PERIOD_LABEL[period].toLowerCase()}` : "No first visits in this period",
+      ch: null,
+      href: list("second"),
+    },
+    {
       label: "Need a reminder",
       value: g.needReminder,
       sub: `Regulars not in for ${g.missDays}+ days`,

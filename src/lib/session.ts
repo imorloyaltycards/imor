@@ -84,3 +84,15 @@ export function isAdminEmail(email: string) {
     .filter(Boolean)
     .includes(email.toLowerCase());
 }
+
+/**
+ * Staff session, but only while that person is still on the team. When the owner marks someone as left,
+ * their PIN stops working and any till they're signed in on is signed out on its next tap.
+ */
+export async function getActiveStaff() {
+  const s = await getStaff();
+  if (!s) return null;
+  const { one } = await import("./db");
+  const r = await one<{ active: boolean }>("select active from staff where id = $1 and business_id = $2", [s.staffId, s.businessId]);
+  return r?.active ? s : null;
+}

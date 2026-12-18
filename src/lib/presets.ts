@@ -44,6 +44,32 @@ export const REWARD_PRESETS = {
   other: ["Free treat", "£5 off your next visit"],
 } as const;
 
+/** Second-visit reward: given after the first visit, used on the next visit (owner can change it). */
+export const SECOND_VISIT_PRESETS = {
+  cafe: "Free cookie with your coffee",
+  restaurant: "Free soft drink",
+  barber: "Free hot towel finish",
+  nails: "Free hand massage",
+  beauty: "Free brow tidy",
+  massage: "Free aromatherapy oils",
+  drycleaner: "Free shirt clean",
+  carwash: "Free tyre shine",
+  other: "Free treat",
+} as const;
+
+/** Birthday treat (owner can change it). */
+export const BIRTHDAY_PRESETS = {
+  cafe: "Free slice of cake",
+  restaurant: "Free dessert",
+  barber: "£5 off your cut",
+  nails: "Free nail art",
+  beauty: "£10 off a treatment",
+  massage: "Free 15-minute upgrade",
+  drycleaner: "Free shirt clean",
+  carwash: "Free wax",
+  other: "Birthday treat",
+} as const;
+
 /** Refer a friend: what both people get (owner can change it). */
 export const REFERRAL_PRESETS = {
   cafe: "Free coffee",

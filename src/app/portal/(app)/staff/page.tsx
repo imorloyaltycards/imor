@@ -2,7 +2,7 @@ import { learnAppUrl } from "@/lib/url";
 import { q } from "@/lib/db";
 import { requireBusiness } from "@/lib/owner";
 import { ActionForm } from "@/components/ActionForm";
-import { addStaff, removeStaff, dismissAlertAction } from "../../actions";
+import { addStaff, removeStaff, dismissAlertAction, reactivateStaff } from "../../actions";
 import Link from "next/link";
 import { ALERT_LABEL, openAlerts } from "@/lib/alerts";
 import { hasFeature } from "@/lib/plan";
@@ -17,20 +17,23 @@ type Row = {
   undos: number;
   blocked: number;
   reversed: number;
+  active: boolean;
 };
 
 export const metadata = { title: "Staff" };
 
 export default async function StaffPage({ searchParams }: PageProps<"/portal/staff">) {
   const b = await requireBusiness();
-  const days = (await searchParams).days === "7" ? 7 : 30;
+  const sp = await searchParams;
+  const days = sp.days === "7" ? 7 : 30;
+  const past = await q<{ id: string; name: string }>("select id, name from staff where business_id = $1 and not active order by name", [b.id]);
   const insights = hasFeature(b, "staff_insights");
   const STAMP = "e.kind = 'stamp' and not e.undone and coalesce(e.note,'') <> 'welcome bonus'";
   const rows = insights
     ? await q<Row>(
-        `with people as (select id as staff_id, name from staff where business_id = $1 and active
-                         union all select null::uuid, 'You (owner)')
-         select p.staff_id, p.name,
+        `with people as (select id as staff_id, name || case when active then '' else ' (left)' end as name, active from staff where business_id = $1
+                         union all select null::uuid, 'You (owner)', true)
+         select p.staff_id, p.name, p.active,
            (select count(*)::int from events e where e.business_id = $1 and e.staff_id is not distinct from p.staff_id and ${STAMP}
                and e.created_at > now() - make_interval(days => $2)) as stamps,
            (select count(*)::int from events e where e.business_id = $1 and e.staff_id is not distinct from p.staff_id and ${STAMP}
@@ -85,12 +88,33 @@ export default async function StaffPage({ searchParams }: PageProps<"/portal/sta
                 <div className="flex h-11 w-11 items-center justify-center rounded-full bg-cream font-semibold">{s.name.slice(0, 1)}</div>
                 <div className="text-lg font-medium">{s.name}</div>
               </div>
-              <form action={removeStaff.bind(null, s.id)}>
-                <button className="rounded-xl px-3 py-2 text-ink-soft hover:bg-cream">Remove</button>
-              </form>
+              <details className="text-right">
+                <summary className="cursor-pointer list-none rounded-xl px-3 py-2 text-ink-soft hover:bg-cream">Has left</summary>
+                <form action={removeStaff.bind(null, s.id)} className="mt-2">
+                  <p className="text-sm text-ink-soft">Their PIN stops working straight away. Their name stays on past stamps.</p>
+                  <button className="btn-ghost mt-2 py-2">Yes, {s.name} has left</button>
+                </form>
+              </details>
             </div>
           ))}
         </div>
+
+        {past.length > 0 && (
+          <details className="mt-4">
+            <summary className="cursor-pointer text-ink-soft underline underline-offset-4">People who have left ({past.length})</summary>
+            <div className="mt-2 flex flex-col gap-2">
+              {past.map((s) => (
+                <form key={s.id} action={reactivateStaff.bind(null, s.id)} className="flex flex-wrap items-center gap-2 rounded-2xl border border-line px-4 py-3">
+                  <span className="flex-1 font-medium">{s.name}</span>
+                  <input name="pin" required inputMode="numeric" pattern="[0-9]{4}" maxLength={4} placeholder="New PIN" className="field w-32 py-2 tracking-[0.3em]" />
+                  <button className="btn-ghost py-2">Bring back</button>
+                </form>
+              ))}
+            </div>
+            {sp.e === "pintaken" && <p className="mt-2 text-bad">Someone already uses that PIN. Pick another.</p>}
+            {sp.e === "pin4" && <p className="mt-2 text-bad">PIN must be 4 numbers.</p>}
+          </details>
+        )}
 
         <div className="panel mt-6">
           <div className="text-sm text-ink-soft">Staff sign in here, on the shop phone or tablet:</div>
@@ -169,7 +193,7 @@ export default async function StaffPage({ searchParams }: PageProps<"/portal/sta
               </thead>
               <tbody>
                 {rows
-                  .filter((r) => r.staff_id || r.stamps + r.redeemed + r.treats_sent + r.undos + r.blocked > 0)
+                  .filter((r) => (r.staff_id && r.active) || r.stamps + r.redeemed + r.treats_sent + r.undos + r.blocked + r.reversed > 0)
                   .map((r) => (
                     <tr key={r.staff_id ?? "owner"} className="border-t border-line">
                       <td className="px-5 py-3 font-medium">{r.name}</td>

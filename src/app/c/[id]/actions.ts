@@ -93,3 +93,26 @@ export async function checkPhoneCodeAction(cardId: string, fd: FormData) {
   const ok = await checkPhoneCode(card, String(fd.get("code") ?? ""));
   redirect(ok ? `/c/${cardId}?verified=1` : `/c/${cardId}/verify?sent=1&e=code`);
 }
+
+// ---------- Birthday (day + month only) ----------
+
+/** Set once by the customer. After that it's locked; the shop can correct it. */
+export async function saveBirthdayAction(cardId: string, fd: FormData) {
+  const { validBirthday } = await import("@/lib/occasions");
+  const { q } = await import("@/lib/db");
+  const day = Number(fd.get("day"));
+  const month = Number(fd.get("month"));
+  if (!validBirthday(day, month)) redirect(`/c/${cardId}?e=bday`);
+  await q(
+    `update cards set birthday_day = $2, birthday_month = $3, birthday_set_at = now(), birthday_prompt_done = true
+      where id = $1 and birthday_day is null`,
+    [cardId, day, month],
+  );
+  redirect(`/c/${cardId}?bday=1`);
+}
+
+export async function skipBirthdayAction(cardId: string) {
+  const { q } = await import("@/lib/db");
+  await q("update cards set birthday_prompt_done = true where id = $1", [cardId]);
+  redirect(`/c/${cardId}`);
+}

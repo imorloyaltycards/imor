@@ -15,6 +15,11 @@ import { shouldPromptVerify } from "@/lib/phone-verify";
 import Link from "next/link";
 import { referralsOn, refCodeFor } from "@/lib/referral";
 import { ShareInvite } from "./ShareInvite";
+import { BirthdayForm } from "./BirthdayForm";
+import { hasFeature } from "@/lib/plan";
+import { MONTHS } from "@/lib/occasions";
+
+const notYet = (d: string | Date | null) => d != null && new Date(d).getTime() > Date.now();
 import { track } from "@/lib/metrics";
 
 export const metadata: Metadata = { title: "My card", robots: { index: false } };
@@ -39,6 +44,10 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
   const invite = inviteOn ? `${appUrl()}/${b.slug}?r=${await refCodeFor(card)}` : null;
   const ref = rewardSettings(b).referral;
   const promptVerify = await shouldPromptVerify(card);
+  const bday = rewardSettings(b).birthday;
+  const bdayOn = hasFeature(b, "birthday") && bday.enabled;
+  // Ask after the card is in their Wallet (or right after joining), once, and only if the shop has a birthday treat.
+  const askBirthday = bdayOn && !card.birthday_day && !card.birthday_prompt_done && (Boolean(card.wallet) || Boolean(sp.new));
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center px-6 pb-12 pt-8">
@@ -71,6 +80,14 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
         </section>
       )}
 
+      {askBirthday && card.wallet && (
+        <div className="mb-6 w-full">
+          <BirthdayForm cardId={card.id} firstName={card.first_name} shop={b.name} reward={bday.reward} prompt />
+        </div>
+      )}
+      {sp.bday && <div className="mb-6 w-full rounded-2xl bg-good/10 px-5 py-3 text-center text-lg font-medium text-good">🎂 Thanks! We&apos;ll remember.</div>}
+      {sp.e === "bday" && <div className="mb-6 w-full rounded-2xl bg-bad/10 px-5 py-3 text-center text-bad">That date doesn&apos;t look right. Please try again.</div>}
+
       {sp.emails === "off" && (
         <div className="mb-6 w-full rounded-2xl bg-soft px-5 py-3 text-center">Done. No more offer emails from {b.name}.</div>
       )}
@@ -82,6 +99,21 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
       {treats.length > 0 && (
         <div className="mb-6 flex w-full flex-col gap-3">
           {treats.map((t) => (
+            t.source === "second_visit" ? (
+              <div key={t.id} className="rounded-3xl border border-line bg-paper px-5 py-5 text-center">
+                <div className="text-4xl" aria-hidden>
+                  👋
+                </div>
+                <div className="mt-1 font-display text-2xl font-semibold">It was lovely meeting you!</div>
+                {t.message && <p className="mt-1 text-lg">{t.message.replace(/^It was lovely meeting you! /, "")}</p>}
+                <p className="mt-3 rounded-2xl bg-good/10 px-4 py-2 font-medium text-good">
+                  {notYet(t.usable_from)
+                    ? `Your welcome-back treat is ready from tomorrow.`
+                    : "Your welcome-back treat is ready."}
+                </p>
+                <p className="mt-2 text-sm text-ink-soft">{rewardLine(t).replace(`${t.title} · `, "Use ")} · Show your card at the counter</p>
+              </div>
+            ) : (
             <div key={t.id} className="rounded-2xl border-2 border-violet/30 bg-soft px-5 py-4 text-center">
               <div className="text-xl font-semibold text-violet">🎁 {t.title}</div>
               {t.message && <p className="mt-1">{t.message}</p>}
@@ -89,6 +121,7 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
                 {t.expires_at ? rewardLine(t).replace(`${t.title} · `, "Use ") + " · " : ""}Show your card at the counter
               </p>
             </div>
+            )
           ))}
         </div>
       )}
@@ -134,6 +167,13 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
         </div>
       )}
 
+      {/* Just joined: ask for the birthday after the Add to Wallet buttons, so it never gets in the way. */}
+      {askBirthday && !card.wallet && (
+        <div className="mt-8 w-full">
+          <BirthdayForm cardId={card.id} firstName={card.first_name} shop={b.name} reward={bday.reward} prompt />
+        </div>
+      )}
+
       {/* The code staff scan */}
       <div className="mt-10">
         <LiveQr cardId={card.id} rotating={card.wallet === "google"} />
@@ -156,6 +196,16 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
           />
         </section>
       )}
+
+      {bdayOn && card.birthday_day && card.birthday_month ? (
+        <p className="mt-10 text-center text-ink-soft">
+          🎂 Your birthday: {card.birthday_day} {MONTHS[card.birthday_month - 1]}. Need to change it? Ask at the counter.
+        </p>
+      ) : bdayOn && !askBirthday ? (
+        <div className="mt-10 w-full">
+          <BirthdayForm cardId={card.id} firstName={card.first_name} shop={b.name} reward={bday.reward} prompt={false} />
+        </div>
+      ) : null}
 
       {!card.phone && (
         <section className="panel mt-10 w-full">

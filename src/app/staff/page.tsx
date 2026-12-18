@@ -1,4 +1,4 @@
-import { getOwner, getStaff } from "@/lib/session";
+import { getActiveStaff, getOwner } from "@/lib/session";
 import { getBusiness } from "@/lib/store";
 import { canSendTreat, rewardSettings } from "@/lib/rewards";
 import { hasFeature } from "@/lib/plan";
@@ -8,7 +8,7 @@ import { staffLogout } from "./actions";
 export const metadata = { title: "Stamp" };
 
 export default async function StaffHome() {
-  const staff = await getStaff();
+  const staff = await getActiveStaff();
   const owner = await getOwner();
   const businessId = staff?.businessId ?? owner?.businessId;
 

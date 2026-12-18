@@ -1,7 +1,7 @@
 import "server-only";
 import { q, tx, type Q } from "./db";
 import type { Business } from "./store";
-import { REWARD_PRESETS, REFERRAL_PRESETS } from "./presets";
+import { BIRTHDAY_PRESETS, REWARD_PRESETS, REFERRAL_PRESETS, SECOND_VISIT_PRESETS } from "./presets";
 
 /**
  * Treats: one shared record for every reward a customer is given, whatever the reason
@@ -14,7 +14,7 @@ import { REWARD_PRESETS, REFERRAL_PRESETS } from "./presets";
  * conditional update (a treat can only ever be used once, and never after it expires).
  */
 
-export type RewardSource = "personal" | "welcome_back" | "surprise" | "birthday" | "referral";
+export type RewardSource = "personal" | "welcome_back" | "surprise" | "birthday" | "referral" | "second_visit";
 
 export type Reward = {
   id: string;
@@ -32,6 +32,7 @@ export type Reward = {
   expires_at: string | Date | null;
   state: "available" | "redeemed" | "cancelled";
   redeemed_at: string | Date | null;
+  usable_from: string | Date | null;
 };
 
 /** Who is acting: a staff member on the till, or the owner (staffId null). */
@@ -52,6 +53,10 @@ export type RewardSettings = {
     cooldownDays: number;
     monthlyCap: number;
   };
+  /** Second-visit reward (Standard): after the first visit, a treat for coming back within `days`. */
+  secondVisit: { enabled: boolean; reward: string; days: number };
+  /** Birthday treat (Premium): day + month only; once a year; valid for `validDays` from the birthday. */
+  birthday: { enabled: boolean; reward: string; validDays: number };
   /** Refer a friend (Premium, off by default). Rewards only after the friend's visits on separate days. */
   referral: {
     enabled: boolean;
@@ -86,6 +91,16 @@ export function rewardSettings(b: Pick<Business, "kind"> & { rewards_settings?: 
       cooldownDays: clamp(raw.surprise?.cooldownDays, 7, 365, 60),
       monthlyCap: clamp(raw.surprise?.monthlyCap, 1, 200, 10),
     },
+    secondVisit: {
+      enabled: raw.secondVisit?.enabled ?? false,
+      reward: raw.secondVisit?.reward?.trim() || SECOND_VISIT_PRESETS[b.kind as keyof typeof SECOND_VISIT_PRESETS] || SECOND_VISIT_PRESETS.other,
+      days: [3, 7, 14].includes(raw.secondVisit?.days as number) ? (raw.secondVisit!.days as number) : 7,
+    },
+    birthday: {
+      enabled: raw.birthday?.enabled ?? false,
+      reward: raw.birthday?.reward?.trim() || BIRTHDAY_PRESETS[b.kind as keyof typeof BIRTHDAY_PRESETS] || BIRTHDAY_PRESETS.other,
+      validDays: [7, 14, 30].includes(raw.birthday?.validDays as number) ? (raw.birthday!.validDays as number) : 14,
+    },
     referral: {
       enabled: raw.referral?.enabled ?? false,
       reward: raw.referral?.reward?.trim() || REFERRAL_PRESETS[b.kind as keyof typeof REFERRAL_PRESETS] || REFERRAL_PRESETS.other,
@@ -107,10 +122,12 @@ export function canSendTreat(s: RewardSettings, actor: Actor) {
 }
 
 const AVAILABLE = "state = 'available' and (expires_at is null or expires_at > now())";
+/** Available AND usable today (second-visit treats only work from the next day). */
+const USABLE = `${AVAILABLE} and (usable_from is null or usable_from <= now())`;
 
 /** Treats a customer can use now, oldest first. */
-export async function availableRewards(cardId: string, t: Q = q) {
-  return t<Reward>(`select * from rewards where card_id = $1 and ${AVAILABLE} order by issued_at`, [cardId]);
+export async function availableRewards(cardId: string, t: Q = q, opts: { usableNow?: boolean } = {}) {
+  return t<Reward>(`select * from rewards where card_id = $1 and ${opts.usableNow ? USABLE : AVAILABLE} order by issued_at`, [cardId]);
 }
 
 /** End of the day N days from now, in UK time (so "1 week" means until closing that day, not a random hour). */
@@ -127,6 +144,8 @@ export type IssueInput = {
   expiresInDays?: number | null; // null = no expiry
   campaignId?: string | null;
   idemKey?: string | null;
+  /** Only usable from the next UK day (second-visit treat: needs a later visit). */
+  fromTomorrow?: boolean;
 };
 
 /** Issue a treat. Returns the treat, or the existing one if this idempotency key was already used. */
@@ -141,8 +160,9 @@ export async function issueReward(b: Business, input: IssueInput, actor: Actor, 
     const days = input.expiresInDays;
     const [r] = await tt<Reward>(
       `insert into rewards (business_id, card_id, source, title, message, terms, bonus_stamps, campaign_id, idem_key,
-                            issued_by_staff, issued_by_owner, expires_at)
-       values ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, ${EXPIRY_SQL})
+                            issued_by_staff, issued_by_owner, expires_at, usable_from)
+       values ($2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, ${EXPIRY_SQL},
+               case when $13::boolean then ((now() at time zone 'Europe/London')::date + 1)::timestamp at time zone 'Europe/London' end)
        on conflict (idem_key) do nothing
        returning *`,
       [
@@ -158,6 +178,7 @@ export async function issueReward(b: Business, input: IssueInput, actor: Actor, 
         input.idemKey ?? null,
         actor.staffId,
         actor.owner,
+        Boolean(input.fromTomorrow),
       ],
     );
     if (!r && input.idemKey) {
@@ -174,7 +195,7 @@ export async function redeemReward(b: Business, rewardId: string, actor: Actor) 
   return tx(async (t) => {
     const [r] = await t<Reward>(
       `update rewards set state = 'redeemed', redeemed_at = now(), redeemed_by_staff = $3, redeemed_by_owner = $4
-        where id = $1 and business_id = $2 and ${AVAILABLE}
+        where id = $1 and business_id = $2 and ${USABLE}
         returning *`,
       [rewardId, b.id, actor.staffId, actor.owner],
     );

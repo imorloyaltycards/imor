@@ -8,6 +8,9 @@ import { track, trackNow } from "./metrics";
 import { takeBonusRewards } from "./rewards";
 import { rewardReferralOnVisit } from "./referral";
 import { maybeSurprise } from "./surprise";
+import { issueBirthdayIfDue, maybeSecondVisit } from "./occasions";
+import { rewardSettings } from "./rewards";
+const rewardSettingsDays = (b: Business) => rewardSettings(b).secondVisit.days;
 import { checkSuspicious } from "./alerts";
 
 export type Business = {
@@ -73,6 +76,8 @@ export type Card = {
   verify_snoozed_until: string | Date | null;
   birthday_day: number | null;
   birthday_month: number | null;
+  birthday_set_at: string | Date | null;
+  birthday_prompt_done: boolean;
   customer_id: string | null;
   created_at: string | Date;
   updated_at: string | Date;
@@ -188,7 +193,7 @@ export async function setCardWallet(cardId: string, wallet: "google" | "apple") 
 // ---------- Staff actions ----------
 
 export type ScanResult =
-  | { ok: true; card: Card; eventId: string; rewardJustEarned: boolean; bonusApplied?: string; referral?: string; surprise?: string }
+  | { ok: true; card: Card; eventId: string; rewardJustEarned: boolean; bonusApplied?: string; referral?: string; surprise?: string; secondVisit?: string; birthday?: string }
   | { ok: false; error: "not_found" | "expired_code" | "already_today" | "too_soon" | "no_recent_visit"; card?: Card; minutesLeft?: number; undoEventId?: string };
 
 /**
@@ -259,6 +264,10 @@ async function addStamp(b: Business, cardId: string, staffId: string | null, sam
     const referral = sameVisit ? null : await rewardReferralOnVisit(t, b, c, staffId);
     // Surprise rewards: a random treat for regulars (owner's odds and limits).
     const surprise = sameVisit ? null : await maybeSurprise(t, b, c, staffId);
+    // Second-visit reward: after the very first visit (usable from tomorrow).
+    const secondVisit = sameVisit ? null : await maybeSecondVisit(t, b, c, staffId);
+    // Birthday treat, if it's their birthday window and it wasn't given yet this year.
+    const birthday = sameVisit ? null : await issueBirthdayIfDue(b, c, t);
     if (bonus) for (let i = 0; i < bonus.stamps; i++) after = addVisit(after, rulesOf(b));
     const [u] = await t<Card>(
       `update cards set stamps=$2, points=$3, rewards_available=$4, total_visits = total_visits + $5, last_visit_at = now(),
@@ -290,6 +299,8 @@ async function addStamp(b: Business, cardId: string, staffId: string | null, sam
         : undefined,
       referralOutcome: referral,
       surprise: surprise?.title,
+      secondVisit: secondVisit ? `${secondVisit.title} (from tomorrow, for ${rewardSettingsDays(b)} days)` : undefined,
+      birthday: birthday && birthday.issued_at && Date.now() - new Date(birthday.issued_at).getTime() < 60_000 ? birthday.title : undefined,
     };
   });
   if (res.ok) {
