@@ -6,6 +6,7 @@ import { checkSecret } from "@/lib/crypto";
 import { learnAppUrl } from "@/lib/url";
 import { clearStaff, getOwner, getStaff, setStaffSession } from "@/lib/session";
 import { getBusiness, getBusinessBySlug, getCard, redeem, stamp, stampExtra, undo, type Card, type ScanResult } from "@/lib/store";
+import { hasFeature } from "@/lib/plan";
 import { availableRewards, canSendTreat, issueReward, redeemReward, rewardLine, rewardSettings } from "@/lib/rewards";
 import { notifyCustomer } from "@/lib/notify";
 import { onCardChanged } from "@/lib/wallet";
@@ -129,6 +130,7 @@ export async function sendTreatAction(
   const b = (await getBusiness(w.businessId))!;
   const actor = { staffId: w.staffId, owner: w.staffId == null };
   const s = rewardSettings(b);
+  if (!hasFeature(b, "treats")) return { ok: false, error: "Treats are part of Premium." };
   if (!canSendTreat(s, actor)) return { ok: false, error: "Treats are switched off for staff." };
   let title: string;
   let message: string | null = null;

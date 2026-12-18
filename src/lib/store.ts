@@ -27,6 +27,10 @@ export type Business = {
   name_style: unknown;
   stamp_icon: string | null;
   design_version: number;
+  plan: string;
+  premium_until: string | Date | null;
+  price_locked: boolean;
+  report_sent_month: string | null;
   status: "trial" | "active" | "restricted";
   trial_ends_at: string | Date;
   free_customer_cap: number | null;

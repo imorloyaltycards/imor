@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireBusiness } from "@/lib/owner";
 import { recentCustomers } from "@/lib/store";
+import { customersFor, listOf, LISTS, PERIOD_LABEL, periodOf } from "@/lib/dashboard";
 
 export const metadata = { title: "Customers" };
 
@@ -10,13 +11,28 @@ const ago = (d: string | Date | null) => {
   return days === 0 ? "Today" : days === 1 ? "Yesterday" : `${days} days ago`;
 };
 
-export default async function CustomersPage() {
+export default async function CustomersPage({ searchParams }: PageProps<"/portal/customers">) {
   const b = await requireBusiness();
-  const rows = await recentCustomers(b.id, 200);
+  const sp = await searchParams;
+  const list = listOf(sp.show);
+  const period = periodOf(sp.p);
+  const rows = list ? await customersFor(b, list, period) : await recentCustomers(b.id, 200);
+  const timed = list && list !== "nearly" && list !== "regulars";
   return (
     <div>
-      <h1 className="font-display text-3xl font-semibold">Customers</h1>
-      <p className="mt-1 text-lg text-ink-soft">{rows.length === 0 ? "Nobody yet. Put your QR poster on the counter!" : "Most recent first. Tap someone to send them a treat."}</p>
+      <h1 className="font-display text-3xl font-semibold">{list ? `${LISTS[list]}${timed ? ` · ${PERIOD_LABEL[period].toLowerCase()}` : ""}` : "Customers"}</h1>
+      {list && (
+        <Link href="/portal/customers" className="mt-1 inline-block text-violet underline underline-offset-4">
+          Show all customers
+        </Link>
+      )}
+      <p className="mt-1 text-lg text-ink-soft">
+        {rows.length === 0
+          ? list
+            ? "Nobody here right now."
+            : "Nobody yet. Put your QR poster on the counter!"
+          : `${rows.length} ${rows.length === 1 ? "person" : "people"}. Tap someone to see their card${list === "regulars" ? " and send a treat" : ""}.`}
+      </p>
       <div className="mt-6 overflow-hidden rounded-3xl border border-line bg-paper">
         {rows.map((c, i) => (
           <Link key={c.id} href={`/portal/customers/${c.id}`} className={`flex items-center gap-4 px-5 py-4 hover:bg-soft ${i ? "border-t border-line" : ""}`}>

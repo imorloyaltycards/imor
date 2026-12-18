@@ -1,6 +1,7 @@
 import { getOwner, getStaff } from "@/lib/session";
 import { getBusiness } from "@/lib/store";
 import { canSendTreat, rewardSettings } from "@/lib/rewards";
+import { hasFeature } from "@/lib/plan";
 import { Scanner } from "./Scanner";
 import { staffLogout } from "./actions";
 
@@ -23,7 +24,8 @@ export default async function StaffHome() {
   const b = (await getBusiness(businessId))!;
   const rs = rewardSettings(b);
   const actor = staff ? { staffId: staff.staffId, owner: false } : { staffId: null, owner: true };
-  const treats = { canSend: canSendTreat(rs, actor), canCustom: canSendTreat(rs, actor) && actor.owner, presets: rs.personal.presets };
+  const allowed = hasFeature(b, "treats") && canSendTreat(rs, actor);
+  const treats = { canSend: allowed, canCustom: allowed && actor.owner, presets: rs.personal.presets };
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 pb-6 pt-5">
       <header className="mb-4 flex items-center justify-between">

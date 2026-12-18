@@ -222,4 +222,19 @@ insert into rewards (business_id, card_id, source, title, bonus_stamps, campaign
   select business_id, id, 'welcome_back', offer_text, offer_bonus, offer_campaign_id, offer_expires_at, true
     from cards where offer_text is not null;
 update cards set offer_text = null, offer_bonus = 0, offer_expires_at = null, offer_campaign_id = null where offer_text is not null;
+
+-- Added 18 Dec 2026: Business dashboard. Monthly performance email (owners can switch it off; one per month).
+alter table owners add column if not exists report_email boolean not null default true;
+alter table businesses add column if not exists report_sent_month text;
+-- Plans: standard | premium (see src/lib/plan.ts). Trial shops get premium features until trial_ends_at.
+alter table businesses add column if not exists plan text not null default 'standard';
+-- Super-admin deal overrides: Premium free until a date (on any plan/price); price locked = founding price, never raised.
+alter table businesses add column if not exists premium_until timestamptz;
+alter table businesses add column if not exists price_locked boolean not null default false;
+alter table deals add column if not exists plan text;
+alter table deals add column if not exists status text;
+alter table deals add column if not exists premium_until timestamptz;
+alter table deals add column if not exists price_locked boolean;
+alter table deals add column if not exists set_by text; -- '2026-11' = November report sent
+create index if not exists events_business_kind_idx on events(business_id, kind, created_at);
 `;

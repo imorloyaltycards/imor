@@ -1,3 +1,4 @@
+import { hasFeature } from "@/lib/plan";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireBusiness } from "@/lib/owner";
@@ -49,7 +50,9 @@ export default async function CustomerPage({ params }: PageProps<"/portal/custom
 
       <section className="mt-8">
         <h2 className="label text-base">Send {c.first_name} a treat</h2>
-        {s.personal.enabled ? (
+        {!hasFeature(b, "treats") ? (
+          <p className="panel text-ink-soft">Personal treats are part of Premium. Treats already sent can still be used.</p>
+        ) : s.personal.enabled ? (
           <SendTreat cardId={c.id} name={c.first_name} presets={s.personal.presets} />
         ) : (
           <p className="panel text-ink-soft">

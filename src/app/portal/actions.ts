@@ -205,6 +205,8 @@ export async function saveRewardsAction(_p: FormState, fd: FormData): Promise<Fo
     presets: [...new Set(presets)],
   };
   if (s.personal.enabled && !s.personal.presets.length) return { error: "Add at least one treat to the list." };
+  const { hasFeature } = await import("@/lib/plan");
+  if (s.personal.enabled && !hasFeature(b, "treats")) return { error: "Treats are part of Premium." };
   await saveRewardSettings(b.id, s);
   revalidatePath("/portal", "layout");
   return { ok: "Saved." };
@@ -215,6 +217,8 @@ export async function ownerSendTreatAction(cardId: string, _p: FormState, fd: Fo
   const { issueReward, rewardSettings } = await import("@/lib/rewards");
   const { notifyCustomer } = await import("@/lib/notify");
   const { getCard } = await import("@/lib/store");
+  const { hasFeature } = await import("@/lib/plan");
+  if (!hasFeature(b, "treats")) return { error: "Treats are part of Premium." };
   if (!rewardSettings(b).personal.enabled) return { error: "Switch on treats first (Rewards tab)." };
   const title = String(fd.get("title") ?? "").trim().slice(0, 60);
   const message = String(fd.get("message") ?? "").trim().slice(0, 300);
