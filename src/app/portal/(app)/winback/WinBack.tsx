@@ -113,8 +113,9 @@ export function WinBack(p: Props) {
           <div className="panel mt-5 text-center">
             <div className="font-display text-6xl font-semibold">{away_.length}</div>
             <div className="mt-1 text-lg">
-              {away_.length === 1 ? "customer hasn't" : "customers haven't"} been back
-              {days === SMART ? " as soon as usual" : days === 0 ? " (everyone who has visited)" : ` in ${durations.find((d) => d.days === days)?.label}`}
+              {days === 0
+                ? `${away_.length === 1 ? "customer has" : "customers have"} visited so far`
+                : `${away_.length === 1 ? "customer hasn't" : "customers haven't"} been back${days === SMART ? " as soon as usual" : ` in ${durations.find((d) => d.days === days)?.label}`}`}
             </div>
             {away_.length > 0 && (
               <button type="button" onClick={() => setShowList((s) => !s)} className="mt-3 text-violet underline underline-offset-4">
