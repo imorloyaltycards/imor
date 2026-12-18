@@ -1,6 +1,9 @@
 import { appUrl } from "../url";
 import "server-only";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import forge from "node-forge";
+import { APPLE_WWDR_G4 } from "./apple-wwdr";
 import { PKPass } from "passkit-generator";
 import type { Business, Card } from "../store";
 import { progressLabel, rulesOf, visitsToGo } from "./shared";
@@ -8,27 +11,56 @@ import { progressLabel, rulesOf, visitsToGo } from "./shared";
 /**
  * Apple Wallet store cards (.pkpass).
  *
- * Waiting on Apple Developer approval. Once approved, Asif creates a Pass Type ID
- * and certificate (see SETUP.md) and sets:
- *   APPLE_TEAM_ID, APPLE_PASS_TYPE_ID,
- *   APPLE_PASS_CERT_B64, APPLE_PASS_KEY_B64 (PEM, base64), APPLE_PASS_KEY_PASSPHRASE (optional),
- *   APPLE_WWDR_B64 (Apple WWDR G4 certificate, PEM, base64)
+ * Settings (Pass Type ID pass.uk.co.imor.loyalty, Team J48R8LM2P7, see SETUP.md):
+ *   APPLE_TEAM_ID, APPLE_PASS_TYPE_ID
+ *   The pass certificate, either as the .p12 Asif exported from Keychain:
+ *     APPLE_PASS_P12_FILE (path, e.g. a Secret Manager volume) or APPLE_PASS_P12_B64, plus APPLE_PASS_P12_PASSWORD
+ *   or as PEM: APPLE_PASS_CERT_B64 + APPLE_PASS_KEY_B64 (+ APPLE_PASS_KEY_PASSPHRASE)
+ *   Apple's WWDR G4 certificate is public and ships with the code (apple-wwdr.ts); APPLE_WWDR_B64 overrides it.
  *
  * Apple has no rotating QR, so Apple cards rely on the other anti-sharing rules:
  * 1 stamp per day, stamps held on our server, and the first name shown to staff.
  */
 
-export function appleConfigured() {
-  return Boolean(
-    process.env.APPLE_TEAM_ID &&
-      process.env.APPLE_PASS_TYPE_ID &&
-      process.env.APPLE_PASS_CERT_B64 &&
-      process.env.APPLE_PASS_KEY_B64 &&
-      process.env.APPLE_WWDR_B64,
-  );
+type Creds = { cert: Buffer; key: Buffer; passphrase?: string; wwdr: Buffer };
+let cached: Creds | null | undefined;
+
+function loadCreds(): Creds | null {
+  if (cached !== undefined) return cached;
+  cached = null;
+  if (!process.env.APPLE_TEAM_ID || !process.env.APPLE_PASS_TYPE_ID) return null;
+  const wwdr = process.env.APPLE_WWDR_B64
+    ? Buffer.from(process.env.APPLE_WWDR_B64, "base64")
+    : Buffer.from(APPLE_WWDR_G4);
+
+  const p12File = process.env.APPLE_PASS_P12_FILE?.trim();
+  const p12B64 = process.env.APPLE_PASS_P12_B64?.trim();
+  if (p12File || p12B64) {
+    const der = p12File ? fs.readFileSync(p12File) : Buffer.from(p12B64!, "base64");
+    const p12 = forge.pkcs12.pkcs12FromAsn1(forge.asn1.fromDer(forge.util.createBuffer(der.toString("binary"))), (process.env.APPLE_PASS_P12_PASSWORD ?? "").trim());
+    const cert = p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag]?.[0]?.cert;
+    const key = p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[forge.pki.oids.pkcs8ShroudedKeyBag]?.[0]?.key;
+    if (!cert || !key) throw new Error("Apple .p12 has no certificate or key");
+    cached = { cert: Buffer.from(forge.pki.certificateToPem(cert)), key: Buffer.from(forge.pki.privateKeyToPem(key)), wwdr };
+  } else if (process.env.APPLE_PASS_CERT_B64 && process.env.APPLE_PASS_KEY_B64) {
+    cached = {
+      cert: Buffer.from(process.env.APPLE_PASS_CERT_B64, "base64"),
+      key: Buffer.from(process.env.APPLE_PASS_KEY_B64, "base64"),
+      passphrase: process.env.APPLE_PASS_KEY_PASSPHRASE || undefined,
+      wwdr,
+    };
+  }
+  return cached;
 }
 
-const b64 = (name: string) => Buffer.from(process.env[name] ?? "", "base64");
+export function appleConfigured() {
+  try {
+    return loadCreds() !== null;
+  } catch (e) {
+    console.error("Apple Wallet settings are wrong:", e instanceof Error ? e.message : e);
+    return false;
+  }
+}
 
 export const newAppleAuthToken = () => crypto.randomBytes(24).toString("hex");
 
@@ -65,6 +97,8 @@ async function markPng(): Promise<Buffer> {
 }
 
 export async function buildPkpass(b: Business, c: Card & { apple_auth_token: string }) {
+  const creds = loadCreds();
+  if (!creds) throw new Error("Apple Wallet is not configured");
   const r = rulesOf(b);
   const icon = await markPng();
   const logo = await logoBuffer(b);
@@ -77,10 +111,10 @@ export async function buildPkpass(b: Business, c: Card & { apple_auth_token: str
       "logo@2x.png": logo,
     },
     {
-      wwdr: b64("APPLE_WWDR_B64"),
-      signerCert: b64("APPLE_PASS_CERT_B64"),
-      signerKey: b64("APPLE_PASS_KEY_B64"),
-      signerKeyPassphrase: process.env.APPLE_PASS_KEY_PASSPHRASE || undefined,
+      wwdr: creds.wwdr,
+      signerCert: creds.cert,
+      signerKey: creds.key,
+      signerKeyPassphrase: creds.passphrase,
     },
     {
       formatVersion: 1,
@@ -126,12 +160,10 @@ export async function buildPkpass(b: Business, c: Card & { apple_auth_token: str
  */
 export async function pushUpdate(pushTokens: string[]) {
   if (!pushTokens.length) return;
+  const creds = loadCreds();
+  if (!creds) return;
   const http2 = await import("node:http2");
-  const client = http2.connect("https://api.push.apple.com", {
-    cert: b64("APPLE_PASS_CERT_B64"),
-    key: b64("APPLE_PASS_KEY_B64"),
-    passphrase: process.env.APPLE_PASS_KEY_PASSPHRASE || undefined,
-  });
+  const client = http2.connect("https://api.push.apple.com", { cert: creds.cert, key: creds.key, passphrase: creds.passphrase });
   try {
     await Promise.all(
       pushTokens.map(
