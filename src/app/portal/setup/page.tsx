@@ -19,12 +19,12 @@ export default async function SetupPage() {
   }));
   return (
     <main className="w-full flex-1 bg-white">
-      <div className="mx-auto w-full max-w-4xl px-6 pt-6 pb-0 min-[600px]:pb-12">
+      <div className="mx-auto w-full max-w-4xl px-6 pt-4 pb-0 min-[600px]:pt-5 min-[600px]:pb-6">
         <Wordmark className="text-[30px]" />
-        <div className="mt-8 text-sm font-semibold uppercase tracking-[0.14em] text-violet">
+        <div className="mt-3 text-sm font-semibold uppercase tracking-[0.14em] text-violet">
           Step 1 of 2
         </div>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+        <h1 className="mt-1 text-[28px] leading-tight font-semibold tracking-tight min-[600px]:text-3xl">
           Tell us about your business
         </h1>
         <SetupForm options={options} action={createBusiness} />

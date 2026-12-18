@@ -39,7 +39,7 @@ export function SetupForm({
       action={formAction}
       onInput={check}
       onChange={check}
-      className="mt-8 flex flex-col gap-8"
+      className="mt-4 flex flex-col gap-4"
     >
       <div className="max-w-xl">
         <label className="mb-1.5 block font-medium" htmlFor="business_name">
@@ -52,11 +52,11 @@ export function SetupForm({
           maxLength={60}
           autoComplete="organization"
           placeholder="e.g. Larks Café"
-          className="field text-base"
+          className="field py-3 text-base"
         />
       </div>
       <fieldset>
-        <legend className="mb-3 font-medium">
+        <legend className="mb-2 font-medium">
           What type of business do you run?
         </legend>
         <div className="grid grid-cols-2 gap-3 min-[600px]:grid-cols-3 min-[900px]:grid-cols-4">
@@ -69,12 +69,12 @@ export function SetupForm({
                 required
                 className="peer sr-only"
               />
-              <div className="flex h-full min-h-[96px] flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-line bg-white px-3 py-4 text-center transition peer-checked:border-violet peer-checked:bg-[#f3edfc] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-violet">
+              <div className="flex h-full min-h-[88px] flex-col items-center justify-center gap-1 rounded-2xl border-2 border-line bg-white px-3 py-3 min-[900px]:min-h-[84px] min-[900px]:py-2.5 text-center transition peer-checked:border-violet peer-checked:bg-[#f3edfc] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-violet">
                 <StampIcon
                   id={o.icon}
                   color="#6826d4"
                   cut="#ffffff"
-                  size={30}
+                  size={28}
                 />
                 <span className="font-semibold leading-tight">{o.label}</span>
                 {o.hint && (
@@ -107,10 +107,10 @@ export function SetupForm({
       {state.error && (
         <p className="text-center font-medium text-bad">{state.error}</p>
       )}
-      <div className="sticky bottom-0 -mx-6 border-t border-line bg-white/95 px-6 py-4 backdrop-blur min-[600px]:static min-[600px]:mx-0 min-[600px]:border-0 min-[600px]:bg-transparent min-[600px]:p-0">
+      <div className="sticky bottom-0 -mx-6 border-t border-line bg-white/95 px-6 py-4 backdrop-blur min-[600px]:static min-[600px]:mx-0 min-[600px]:flex min-[600px]:items-center min-[600px]:justify-center min-[600px]:gap-4 min-[600px]:border-0 min-[600px]:bg-transparent min-[600px]:p-0">
         <button
           disabled={!ready || pending}
-          className="btn-primary w-full min-[600px]:mx-auto min-[600px]:flex min-[600px]:w-auto min-[600px]:min-w-80"
+          className="btn-primary w-full min-[600px]:w-auto min-[600px]:min-w-80"
         >
           {pending ? "One moment…" : "Next: Design my card"}
         </button>

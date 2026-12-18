@@ -45,7 +45,7 @@ export default async function PortalLayout({ children }: LayoutProps<"/portal">)
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-5 py-8">{children}</main>
+      <main className="mx-auto w-full max-w-5xl flex-1 px-5 py-5">{children}</main>
     </div>
   );
 }

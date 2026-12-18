@@ -31,8 +31,8 @@ export function CardEditor({ initial, welcome }: { initial: Init; welcome: boole
   const setStyle = <K extends keyof NameStyle>(k: K, val: NameStyle[K]) => setNs((s) => ({ ...s, [k]: val }));
 
   return (
-    <form action={action} className="mt-8 grid gap-10 lg:grid-cols-[1fr_380px]">
-      <div className="flex flex-col gap-8">
+    <form action={action} className="mt-5 grid gap-6 lg:grid-cols-[1fr_380px]">
+      <div className="flex flex-col gap-5">
         {/* Look */}
         <section>
           <h2 className="label text-base">1. Pick a look</h2>

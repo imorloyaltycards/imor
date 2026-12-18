@@ -9,9 +9,9 @@ export default async function CardPage({ searchParams }: PageProps<"/portal/card
   const welcome = (await searchParams).welcome === "1";
   return (
     <div>
-      {welcome && <div className="mb-2 text-sm font-medium uppercase tracking-[0.18em] text-ink-soft">Step 2 of 2</div>}
+      {welcome && <div className="mb-1 text-sm font-semibold uppercase tracking-[0.14em] text-violet">Step 2 of 2</div>}
       <h1 className="font-display text-3xl font-semibold">{welcome ? "Make it yours" : "My card"}</h1>
-      <p className="mt-1 text-lg text-ink-soft">Pick colours, style your name, choose your stamps and reward. Changes show live.</p>
+      <p className="mt-1 text-ink-soft">Pick colours, style your name, choose your stamps and reward. Changes show live.</p>
       <CardEditor
         initial={{
           name: b.name,

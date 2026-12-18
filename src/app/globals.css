@@ -73,7 +73,7 @@ body {
   @apply mb-2 block text-sm font-medium text-ink-soft;
 }
 @utility panel {
-  @apply rounded-3xl border border-line bg-paper p-6 shadow-[0_12px_50px_#4d278312];
+  @apply rounded-3xl border border-line bg-paper p-5 shadow-[0_12px_50px_#4d278312];
 }
 
 /* Card designer fonts (SIL Open Font License). Only the ones a page uses are downloaded. */
