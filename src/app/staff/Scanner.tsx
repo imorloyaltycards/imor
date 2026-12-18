@@ -83,7 +83,7 @@ export function Scanner(p: Props) {
     };
   }, [handle]);
 
-  const next = () => {
+  const next = useCallback(() => {
     setResult(null);
     setCard(null);
     setUndoId(null);
@@ -91,7 +91,35 @@ export function Scanner(p: Props) {
     setAdded(0);
     busy.current = false;
     scanner.current?.start().catch(() => setCamError(true));
-  };
+  }, []);
+
+  // USB / Bluetooth barcode scanners act as a keyboard: they "type" the QR text very fast, then Enter.
+  // Listen on the whole page (no input needs focus, so the iPad's on-screen keyboard never pops up).
+  // A new scan on the result screen moves straight on to the next customer.
+  useEffect(() => {
+    let buf = "";
+    let last = 0;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
+      const now = Date.now();
+      if (now - last > 300) buf = ""; // people type slowly; scanners don't
+      last = now;
+      if (e.key === "Enter" || e.key === "Tab") {
+        const raw = buf.trim();
+        buf = "";
+        if (raw.length >= 8) {
+          e.preventDefault();
+          if (busy.current) next();
+          handle(raw);
+        }
+        return;
+      }
+      if (e.key.length === 1) buf += e.key;
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [handle, next]);
 
   const doUndo = () =>
     undoId &&
