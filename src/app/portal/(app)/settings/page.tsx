@@ -1,8 +1,7 @@
-import Link from "next/link";
 import { requireBusiness } from "@/lib/owner";
 import { closuresFor } from "@/lib/settings";
 import { termsFor } from "@/lib/terms";
-import { ApprovalAndQualifying, Closures, MessageSettings, OpeningDays } from "./SettingsForms";
+import { ApprovalAndQualifying, Closures, MessageSettings, OpeningDays, ScanRules } from "./SettingsForms";
 
 export const metadata = { title: "Settings" };
 
@@ -10,12 +9,6 @@ export default async function SettingsPage() {
   const b = await requireBusiness();
   const closures = await closuresFor(b.id);
   const t = termsFor(b);
-  const limit =
-    b.max_stamps_per_day === 1 && !b.stamp_gap_minutes
-      ? "Once a day per customer"
-      : b.max_stamps_per_day === 0 && !b.stamp_gap_minutes
-        ? "No limit"
-        : `Every purchase, ${b.stamp_gap_minutes || 0} min between scans${b.max_stamps_per_day ? `, up to ${b.max_stamps_per_day} a day` : ""}`;
   return (
     <div>
       <h1 className="font-display text-3xl font-semibold">Settings</h1>
@@ -32,13 +25,7 @@ export default async function SettingsPage() {
           terms={b.programme_terms ?? ""}
         />
         <div className="flex flex-col gap-5">
-          <section className="panel">
-            <h2 className="font-semibold">Scan limits</h2>
-            <p className="mt-1 text-ink-soft">{limit}. Repeat scans inside the limit are blocked and logged.</p>
-            <Link href="/portal/card" className="mt-2 inline-block font-medium text-violet underline underline-offset-4">
-              Change in My card
-            </Link>
-          </section>
+<ScanRules stamps={b.mode === "stamps"} perVisit={b.stamps_per_visit ?? 1} maxPerDay={b.max_stamps_per_day} gap={b.stamp_gap_minutes} />
           <MessageSettings cooldown={b.winback_cooldown_days ?? 14} />
         </div>
       </div>

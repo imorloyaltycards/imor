@@ -3,13 +3,13 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 /** Premium: compare with the period before, or the same dates last year. */
-export function CompareSelect({ value }: { value: "previous" | "last_year" }) {
+export function CompareSelect({ value, short = false }: { value: "previous" | "last_year"; short?: boolean }) {
   const router = useRouter();
   const path = usePathname();
   const sp = useSearchParams();
   return (
     <label className="flex items-center gap-s-sm font-label text-label-sm text-light-on-surface-variant">
-      Compare with
+      {short ? "vs" : "Compare with"}
       <select
         value={value}
         onChange={(e) => {

@@ -7,6 +7,7 @@ import {
   saveMessageSettingsAction,
   saveOpeningDaysAction,
   saveQualifyingAction,
+  saveScanRulesAction,
 } from "../../actions";
 import { DAY_NAMES, openOnWeekday } from "@/lib/trading";
 
@@ -193,6 +194,78 @@ export function MessageSettings({ cooldown }: { cooldown: number }) {
           </label>
         ))}
       </div>
+      <Msg s={s} />
+      <button disabled={pending} className="btn-primary py-3">
+        {pending ? "Saving…" : "Save"}
+      </button>
+    </form>
+  );
+}
+
+/** How often a card can earn, and stamps per purchase (moved here from My card, as in the Stitch settings screen). */
+export function ScanRules(p: { stamps: boolean; perVisit: number; maxPerDay: number; gap: number }) {
+  const [s, action, pending] = useActionState(saveScanRulesAction, {});
+  const initial = p.maxPerDay === 1 && !p.gap ? "daily" : p.maxPerDay === 0 && !p.gap ? "unlimited" : "purchase";
+  const [freq, setFreq] = useState<"daily" | "purchase" | "unlimited">(initial);
+  return (
+    <form action={action} className="panel flex flex-col gap-3">
+      <div>
+        <h2 className="font-semibold">Scan &amp; reward rules</h2>
+        <p className="text-sm text-ink-soft">Repeat scans inside these limits are blocked and logged.</p>
+      </div>
+      {p.stamps && (
+        <label className="flex items-center justify-between gap-3">
+          <span className="font-medium">Stamps per purchase</span>
+          <select name="stamps_per_visit" defaultValue={p.perVisit} className="field w-24 py-2">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="grid gap-2">
+        {(
+          [
+            ["daily", "Once a day", "One per customer per day"],
+            ["purchase", "Every purchase", "With a short wait between scans"],
+            ["unlimited", "No limit", "Staff decide"],
+          ] as const
+        ).map(([id, title, hint]) => (
+          <label key={id} className={choice(freq === id)}>
+            <input type="radio" name="frequency" value={id} checked={freq === id} onChange={() => setFreq(id)} className="mt-1 h-5 w-5 accent-violet" />
+            <span>
+              <span className="font-medium">{title}</span>
+              <span className="block text-sm text-ink-soft">{hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {freq === "purchase" && (
+        <div className="grid grid-cols-2 gap-3">
+          <label>
+            <span className="label">Wait between scans</span>
+            <select name="stamp_gap_minutes" defaultValue={p.gap || 30} className="field py-2">
+              {[10, 30, 60].map((g) => (
+                <option key={g} value={g}>
+                  {g === 60 ? "1 hour" : `${g} minutes`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span className="label">Most per day</span>
+            <select name="max_stamps_per_day" defaultValue={p.maxPerDay === 1 ? 3 : p.maxPerDay} className="field py-2">
+              {[2, 3, 5, 0].map((c) => (
+                <option key={c} value={c}>
+                  {c === 0 ? "No maximum" : c}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
       <Msg s={s} />
       <button disabled={pending} className="btn-primary py-3">
         {pending ? "Saving…" : "Save"}

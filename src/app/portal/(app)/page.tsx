@@ -3,9 +3,10 @@ import { requireBusiness, requireOwner } from "@/lib/owner";
 import { one } from "@/lib/db";
 import Image from "next/image";
 import { MIcon } from "@/components/MIcon";
-import { GiftIcon, StampIcon } from "@/components/StampIcon";
-import { stampIconOf, textOn } from "@/lib/design";
-import { effectiveStatus, trialDaysLeft, type Business } from "@/lib/store";
+import { CardPreview } from "@/components/portal/CardPreview";
+import { InfoTip } from "@/components/portal/InfoTip";
+import { stampIconOf } from "@/lib/design";
+import { effectiveStatus, trialDaysLeft } from "@/lib/store";
 import { PLAN_LABEL } from "@/lib/plan";
 import { atAGlance, COMPARE_TEXT, compare, opportunities, REGULAR_MIN_VISITS, type Change, type CompareTo } from "@/lib/dashboard";
 import { rangeFor } from "@/lib/date-range-server";
@@ -27,8 +28,13 @@ function Bp({ p, t, d }: { p: React.ReactNode; t: React.ReactNode; d: React.Reac
   );
 }
 
+/** Premium-only suggestion, shown while the free trial includes Premium. */
+function PremiumTag() {
+  return <span className="ml-s-xs inline-flex rounded-full bg-light-surface-container px-s-sm py-[2px] align-middle font-label text-label-sm text-light-primary">Premium</span>;
+}
+
 function ChangeLine({ ch, cmp }: { ch: Change; cmp: CompareTo }) {
-  if (ch.kind === "none") return <div className="font-body text-body-sm text-light-on-surface-variant">Not enough data to compare</div>;
+  if (ch.kind === "none") return null; // one notice for the whole section instead
   const same = ch.pct === 0;
   return (
     <div className={`font-label text-label-sm ${same ? "text-light-on-surface-variant" : ch.pct > 0 ? "text-success" : "text-light-error"}`}>
@@ -140,24 +146,45 @@ export default async function Dashboard({ searchParams }: PageProps<"/portal">) 
       {/* The 6 agreed Standard metrics, each opens its customer list */}
       <section className="flex flex-col gap-s-md rounded-st-lg border border-light-outline-variant bg-light-surface p-s-lg sm:p-s-xl lg:gap-s-lg">
         <div className="flex flex-wrap items-start justify-between gap-s-md">
-          <div className="flex flex-col gap-s-xs">
-            <h2 className="font-title text-title-lg text-light-on-surface">
-              <Bp p="Performance" t="How your loyalty card is performing" d="How your loyalty card is performing" />
-            </h2>
+          <div className="flex min-w-[140px] flex-1 basis-0 flex-col gap-s-xs">
+            <div className="flex items-center gap-s-xs">
+              <h2 className="font-title text-title-lg text-light-on-surface">
+                <Bp p="Performance" t="How your loyalty card is performing" d="How your loyalty card is performing" />
+              </h2>
+              <InfoTip label="How these figures work">
+                <p>
+                  Numbers come from loyalty card scans only, not your till. &ldquo;Returning&rdquo; means they&apos;d been in before. &ldquo;Due a
+                  reminder&rdquo; means {REGULAR_MIN_VISITS}+ visits and not seen for {g.missDays}+ days.
+                </p>
+                <p className="mt-s-xs">A customer coming back after a message doesn&apos;t prove the message brought them in.</p>
+              </InfoTip>
+            </div>
             <p className="hidden font-body text-body-sm text-light-on-surface-variant lg:block">
               Recorded loyalty visits and observed customer activity at {b.name}. Select any figure to view the customer list.
             </p>
+            <p className="font-label text-label-sm tabular-nums text-light-on-surface-variant sm:hidden">{rangeText(range)}</p>
           </div>
-          <div className="flex flex-col items-start gap-s-xs lg:items-end">
-            <DateRangePicker screen="home" value={range} today={range.today} />
-            <div className="flex flex-wrap items-center gap-s-sm">
+          <div className="flex max-w-full flex-col items-end gap-s-xs">
+            <DateRangePicker screen="home" value={range} today={range.today} compact />
+            <div className="hidden flex-wrap items-center justify-end gap-s-sm sm:flex">
               {showCompare && <CompareSelect value={cmp} />}
-              <span className="font-label text-label-sm text-light-on-surface-variant">
+              <span className="hidden font-label text-label-sm text-light-on-surface-variant lg:inline">
                 Europe/London · {canCompare ? "Premium comparisons" : "Standard filtering (Premium adds comparisons)"}
               </span>
             </div>
           </div>
         </div>
+        {showCompare && g.history && (
+          <div className="flex flex-wrap items-center gap-s-sm sm:hidden">
+            <CompareSelect value={cmp} short />
+          </div>
+        )}
+        {showCompare && !g.history && (
+          <p className="flex items-center gap-s-xs font-body text-body-sm text-light-on-surface-variant">
+            <MIcon name="info" size={16} className="text-light-primary" />
+            Not enough history yet to compare with {COMPARE_TEXT[cmp]}.
+          </p>
+        )}
 
         {empty && (
           <div className="flex flex-wrap items-center justify-between gap-s-md rounded-st-md border border-light-outline-variant bg-light-background p-s-lg">
@@ -176,12 +203,12 @@ export default async function Dashboard({ searchParams }: PageProps<"/portal">) 
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-s-sm sm:gap-s-md lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-s-sm sm:grid-cols-3 sm:gap-s-md">
           {tiles.map((c) => (
             <Link
               key={c.label}
               href={c.href}
-              className={`group flex flex-col gap-s-xs rounded-st-md border p-s-md hover:border-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple sm:p-s-lg ${
+              className={`group flex h-full flex-col gap-s-xs rounded-st-md border p-s-md hover:border-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple lg:p-s-lg ${
                 c.highlight ? "border-light-primary/30 bg-light-surface-container" : "border-light-outline-variant bg-light-background"
               }`}
             >
@@ -191,8 +218,8 @@ export default async function Dashboard({ searchParams }: PageProps<"/portal">) 
                 </span>
                 <MIcon name={c.icon} size={20} className="hidden text-light-primary lg:block" />
               </div>
-              <p className={`font-display text-headline-md tabular-nums ${c.highlight ? "text-light-on-primary-container" : "text-light-on-surface"}`}>{c.value}</p>
-              <p className={`font-body text-body-sm tabular-nums ${c.subClass}`}>
+              <p className={`font-display text-headline-sm tabular-nums sm:text-headline-md ${c.highlight ? "text-light-on-primary-container" : "text-light-on-surface"}`}>{c.value}</p>
+              <p className={`truncate font-body text-body-sm tabular-nums ${c.subClass}`}>
                 <Bp p={c.subP ?? c.sub} t={c.subT ?? c.sub} d={c.sub} />
               </p>
               {c.ch && showCompare && <ChangeLine ch={c.ch} cmp={cmp} />}
@@ -219,6 +246,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/portal">) 
                   <span className="flex items-center gap-s-sm">
                     <MIcon name={ACTION_ICON[op.id] ?? "info"} size={20} className="text-light-primary" />
                     <span className="font-body text-body-md text-light-on-surface">{SHORT[op.id]?.(op.count) ?? op.title}</span>
+                    {op.premium && trialing && <PremiumTag />}
                   </span>
                   <MIcon name="chevron_right" size={20} className="text-light-on-surface-variant" />
                 </Link>
@@ -233,6 +261,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/portal">) 
                       <p className="font-title text-title-md text-light-on-surface lg:font-title">
                         <span className="lg:hidden font-body text-body-md">{op.title}</span>
                         <span className="hidden lg:inline">{op.title}</span>
+                        {op.premium && trialing && <PremiumTag />}
                       </p>
                       <p className="hidden font-body text-body-sm text-light-on-surface-variant lg:block">{op.why}</p>
                     </div>
@@ -258,61 +287,16 @@ export default async function Dashboard({ searchParams }: PageProps<"/portal">) 
               Edit card
             </Link>
           </div>
-          <LiveCardMini b={b} />
-          <div className="flex items-center justify-between gap-s-sm border-t border-light-outline-variant pt-s-xs">
+          <CardPreview look={{ ...b, name_style: null, stamp_icon: stampIconOf(b) }} right={`${b.mode === "points" ? "Points" : "Stamps"} · ${b.approval_mode === "staff" ? "Staff approval" : "Automatic"}`} />
+          <div className="hidden items-center justify-between gap-s-sm border-t border-light-outline-variant pt-s-xs sm:flex">
             <span className="font-body text-body-sm text-light-on-surface-variant">Works in Apple &amp; Google Wallet</span>
             <Image src="/brand/imor-powered-by.png" alt="Powered by iMor" width={216} height={48} className="h-[22px] w-auto" />
           </div>
         </section>
       </div>
 
-      <p className="font-body text-body-sm text-light-on-surface-variant">
-        Numbers come from loyalty card scans only, not your till. &ldquo;Returning&rdquo; means they&apos;d been in before; &ldquo;due a reminder&rdquo;
-        means {REGULAR_MIN_VISITS}+ visits and not seen for {g.missDays}+ days. A customer coming back after a message doesn&apos;t prove the
-        message brought them in.
-      </p>
     </div>
   );
 }
 
 /** Stitch "Your live card": the owner's card colour, stamp icon and gift space. */
-function LiveCardMini({ b }: { b: Business }) {
-  const fg = textOn(b.brand_color);
-  const icon = stampIconOf(b);
-  const points = b.mode === "points";
-  const filled = points ? 0 : Math.min(3, b.stamps_required - 1);
-  return (
-    <div className="flex flex-col gap-s-md rounded-st-lg p-s-lg" style={{ background: b.brand_color, color: fg }}>
-      <div className="flex items-center justify-between gap-s-sm">
-        <span className="font-title text-title-md">{b.name}</span>
-        <span className="font-label text-label-sm opacity-80">
-          {points ? "Points" : "Stamps"} · {b.approval_mode === "staff" ? "Staff approval" : "Automatic"}
-        </span>
-      </div>
-      {points ? (
-        <p className="font-display text-headline-sm tabular-nums">
-          {Math.round(b.points_required * 0.3)} / {b.points_required} points
-        </p>
-      ) : (
-        <div className="grid grid-cols-5 gap-s-sm sm:grid-cols-10 lg:grid-cols-5">
-          {Array.from({ length: b.stamps_required + 1 }, (_, i) => {
-            const gift = i === b.stamps_required;
-            const done = i < filled;
-            return (
-              <span
-                key={i}
-                className="flex h-7 w-7 items-center justify-center rounded-full"
-                style={
-                  gift ? { background: b.accent_color } : done ? { background: b.accent_color } : { border: `1px solid color-mix(in srgb, ${fg} 40%, transparent)` }
-                }
-              >
-                {gift ? <GiftIcon color={textOn(b.accent_color)} size={16} /> : done ? <StampIcon id={icon} color={textOn(b.accent_color)} cut={b.accent_color} size={16} /> : null}
-              </span>
-            );
-          })}
-        </div>
-      )}
-      <p className="font-body text-body-sm opacity-80">{points ? `Collect ${b.points_required} points for ${b.reward_text.toLowerCase()}.` : `${b.stamps_required} visits, then ${b.reward_text.toLowerCase()}.`}</p>
-    </div>
-  );
-}

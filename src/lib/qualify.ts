@@ -4,7 +4,8 @@ type Q = { qualify_kind?: string | null; qualify_item?: string | null; qualify_m
 export const pounds = (p: number) => `£${(p / 100).toFixed(p % 100 ? 2 : 0)}`;
 
 export function qualifyText(b: Q): string {
-  if (b.qualify_kind === "item" && b.qualify_item) return `${b.qualify_item} only`;
+  if (b.qualify_kind === "item" && b.qualify_item)
+    return b.qualify_min_pence ? `${b.qualify_item}, spend ${pounds(b.qualify_min_pence)} or more` : `${b.qualify_item} only`;
   if (b.qualify_kind === "min_spend" && b.qualify_min_pence) return `Spend ${pounds(b.qualify_min_pence)} or more`;
   return "Any purchase";
 }

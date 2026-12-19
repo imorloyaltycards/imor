@@ -16,6 +16,7 @@ export function DateRangePicker({
   today,
   fallback = "30d",
   label = "Reporting period",
+  compact = false,
 }: {
   /** Remembers the owner's last choice for this screen */
   screen: string;
@@ -23,6 +24,8 @@ export function DateRangePicker({
   today: string;
   fallback?: RangeKey;
   label?: string;
+  /** Phones: just the dropdown (the page shows the dates itself). */
+  compact?: boolean;
 }) {
   const [loading, startLoading] = useTransition();
   const router = useRouter();
@@ -54,9 +57,9 @@ export function DateRangePicker({
   const customReady = from && to && from <= to && to <= today;
 
   return (
-    <div className="flex flex-wrap items-center gap-s-sm">
+    <div className={`flex flex-wrap items-center gap-s-sm ${compact ? "justify-end" : ""}`}>
       <label className="flex items-center gap-s-sm">
-        <MIcon name="calendar_today" size={18} className="text-light-on-surface-variant" />
+        <MIcon name="calendar_today" size={18} className={`text-light-on-surface-variant ${compact ? "hidden sm:block" : ""}`} />
         <span className="sr-only">{label}</span>
         <select
           value={key}
@@ -105,7 +108,7 @@ export function DateRangePicker({
           </button>
         </form>
       ) : (
-        <span className="font-label text-label-sm tabular-nums text-light-on-surface-variant">{rangeText(value)}</span>
+        <span className={`font-label text-label-sm tabular-nums text-light-on-surface-variant ${compact ? "hidden basis-full text-right sm:inline" : ""}`}>{rangeText(value)}</span>
       )}
       {loading && (
         <span className="font-label text-label-sm text-light-on-surface-variant" role="status">

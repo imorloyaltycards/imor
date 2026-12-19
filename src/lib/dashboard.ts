@@ -191,7 +191,8 @@ function regularsSql() {
 
 /* ---------- Opportunities ---------- */
 
-export type Opportunity = { id: string; icon: string; title: string; why: string; cta: string; href: string; count: number };
+/** premium: only offered when the plan (or trial) includes it; shown with a Premium tag during the trial. */
+export type Opportunity = { id: string; icon: string; title: string; why: string; cta: string; href: string; count: number; premium?: boolean };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -239,6 +240,7 @@ export async function opportunities(b: Business): Promise<Opportunity[]> {
       cta: on ? "Pick someone" : "Turn on treats",
       href: on ? "/portal/customers?show=regulars" : "/portal/rewards",
       count: r!.regulars,
+      premium: true,
     });
   }
   return out.slice(0, 3);

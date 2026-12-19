@@ -105,7 +105,7 @@ export async function createBusiness(
     businessId: b.id,
     email: o.email,
   });
-  redirect("/portal/card?welcome=1");
+  redirect("/portal/setup/card");
 }
 
 // ---------- Card design + rules ----------
@@ -153,6 +153,21 @@ export async function saveCard(
     const preview = await previewRuleChange(b, nextRules);
     if (preview.cards > 0) return { confirm: preview };
   }
+
+  // What earns a stamp + approval mode (the designer sends these; other forms may not).
+  let qualify: { kind: string; item: string | null; pence: number | null } | null = null;
+  if (fd.has("qualify_kind")) {
+    const kind = String(fd.get("qualify_kind"));
+    if (!["any", "item", "min_spend"].includes(kind)) return { error: "Pick what earns a stamp." };
+    const item = String(fd.get("qualify_item") ?? "").trim().slice(0, 60);
+    const raw = String(fd.get("qualify_min") ?? "").trim().replace(/^£/, "");
+    const pence = raw ? Math.round(parseFloat(raw) * 100) : null;
+    if (raw && (!Number.isFinite(pence) || pence! < 50 || pence! > 100_000))
+      return { error: "Enter a minimum spend between £0.50 and £1,000, or leave it empty." };
+    if (kind === "min_spend" && !pence) return { error: "Say which product or service counts, or a minimum spend." };
+    qualify = kind === "any" ? { kind, item: null, pence: null } : { kind, item: kind === "item" ? item : null, pence };
+  }
+  const approval = fd.has("approval_mode") ? (fd.get("approval_mode") === "staff" ? "staff" : "auto") : null;
 
   const name =
     String(fd.get("name") ?? "")
@@ -217,6 +232,10 @@ export async function saveCard(
       welcomePoints,
     ],
   );
+
+  if (qualify)
+    await q("update businesses set qualify_kind = $2, qualify_item = $3, qualify_min_pence = $4 where id = $1", [b.id, qualify.kind, qualify.item, qualify.pence]);
+  if (approval) await q("update businesses set approval_mode = $2 where id = $1", [b.id, approval]);
 
   // Rules: re-applied to every card without taking anything away.
   const mode = fd.get("mode") === "points" ? "points" : "stamps";
@@ -846,7 +865,7 @@ export async function saveQualifyingAction(_p: FormState, fd: FormData): Promise
   const approval = String(fd.get("approval_mode") ?? b.approval_mode ?? "auto") === "staff" ? "staff" : "auto";
   await q(
     "update businesses set qualify_kind = $2, qualify_item = $3, qualify_min_pence = $4, programme_terms = $5, approval_mode = $6 where id = $1",
-    [b.id, kind, kind === "item" ? item : null, kind === "min_spend" ? pence : null, terms, approval],
+    [b.id, kind, kind === "item" ? item : null, kind === "min_spend" ? pence : kind === "item" ? (Number.isFinite(pence) ? pence : (b.qualify_min_pence ?? null)) : null, terms, approval],
   );
   const { getBusiness } = await import("@/lib/store");
   const fresh = await getBusiness(b.id);
@@ -861,5 +880,25 @@ export async function saveMessageSettingsAction(_p: FormState, fd: FormData): Pr
   if (![14, 21, 30].includes(days)) return { error: "Pick 14, 21 or 30 days." };
   await q("update businesses set winback_cooldown_days = $2 where id = $1", [b.id, days]);
   revalidatePath("/portal/settings");
+  return { ok: "Saved." };
+}
+
+export async function saveScanRulesAction(_p: FormState, fd: FormData): Promise<FormState> {
+  const b = await requireBusiness();
+  const freq = String(fd.get("frequency") ?? "");
+  if (!["daily", "purchase", "unlimited"].includes(freq)) return { error: "Pick how often a card can earn." };
+  const limits =
+    freq === "daily"
+      ? { max_stamps_per_day: 1, stamp_gap_minutes: 0 }
+      : freq === "unlimited"
+        ? { max_stamps_per_day: 0, stamp_gap_minutes: 0 }
+        : {
+            max_stamps_per_day: [0, 2, 3, 5].includes(Number(fd.get("max_stamps_per_day"))) ? Number(fd.get("max_stamps_per_day")) : 3,
+            stamp_gap_minutes: [10, 30, 60].includes(Number(fd.get("stamp_gap_minutes"))) ? Number(fd.get("stamp_gap_minutes")) : 30,
+          };
+  const next = { ...rulesOf(b), ...limits, stamps_per_visit: int(fd.get("stamps_per_visit"), 1, 5, b.stamps_per_visit ?? 1) };
+  await changeRules(b, next);
+  await onBusinessChanged((await getBusiness(b.id))!);
+  revalidatePath("/portal", "layout");
   return { ok: "Saved." };
 }

@@ -1,6 +1,6 @@
 import { q, one } from "./db";
 import { hashSecret } from "./crypto";
-import { createCard, getBusinessBySlug, stamp } from "./store";
+import { changeRules, createCard, getBusinessBySlug, rulesOf, stamp } from "./store";
 
 /**
  * Demo data: Larks Café with an owner login, one staff PIN and a few customers.
@@ -14,9 +14,14 @@ export async function seedDemo() {
   if (!b) {
     await q(
       `insert into businesses (slug, name, kind, brand_color, accent_color, reward_text, stamps_required, max_stamps_per_day, stamp_gap_minutes, trial_ends_at)
-       values ($1,'Larks Café','cafe','#543623','#F4CD91','Free coffee',10, 3, 30, now() + interval '90 days')`,
+       values ($1,'Larks Café','cafe','#543623','#F4CD91','Regular hot drink',9, 3, 30, now() + interval '30 days')`,
       [DEMO.slug],
     );
+    b = (await getBusinessBySlug(DEMO.slug))!;
+  } else if (b.stamps_required === 10 && b.mode === "stamps") {
+    // Demo follows the agreed Larks rule (Asif 19 Dec): buy 9 qualifying drinks, the 10th is free. Nobody loses stamps.
+    await changeRules(b, { ...rulesOf(b), stamps_required: 9 });
+    await q("update businesses set reward_text = 'Regular hot drink', trial_ends_at = least(trial_ends_at, created_at + interval '30 days') where id = $1", [b.id]);
     b = (await getBusinessBySlug(DEMO.slug))!;
   }
   if (!(await one("select 1 from owners where email = $1", [DEMO.email]))) {
