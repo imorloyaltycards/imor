@@ -49,6 +49,10 @@ type Props = {
   bonus: string;
   periods: number[];
   defaultDays: number;
+  /** "Mon–Sat" */
+  openText: string;
+  /** Number of closed dates (ranges) that count. */
+  closures: number;
   gapDays: number;
   windowDays: number;
   customers: Customer[];
@@ -67,14 +71,10 @@ const VALID = [
 const away = (d: number) => {
   const n = Math.floor(d);
   return n <= 0
-    ? "today"
+    ? "0 trading days"
     : n === 1
-      ? "1 day"
-      : n < 14
-        ? `${n} days`
-        : n < 60
-          ? `${Math.round(n / 7)} weeks`
-          : `${Math.round(n / 30)} months`;
+      ? "1 trading day"
+      : `${n} trading days`;
 };
 
 const chip = (on: boolean) =>
@@ -82,6 +82,8 @@ const chip = (on: boolean) =>
 
 export function WinBack(p: Props) {
   const [days, setDays] = useState(p.defaultDays);
+  const [custom, setCustom] = useState(false);
+  const [customDays, setCustomDays] = useState(10);
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
   const [style, setStyle] = useState<MessageStyle>("friendly");
   const [offer, setOffer] = useState<"bonus" | "item">("bonus");
@@ -140,18 +142,41 @@ export function WinBack(p: Props) {
         {/* 1. Who */}
         <section className="panel">
           <h2 className="font-semibold">1. Not been back for…</h2>
+          <p className="text-sm text-ink-soft">
+            Counted in trading days: days you were open ({p.openText}
+            {p.closures ? `, minus ${p.closures} closed date${p.closures === 1 ? "" : "s"}` : ""}).
+          </p>
           <div className="mt-2 flex flex-wrap gap-2">
             {p.periods.map((d) => (
               <button
                 type="button"
                 key={d}
-                onClick={() => setDays(d)}
-                className={chip(days === d)}
-                aria-pressed={days === d}
+                onClick={() => {
+                  setDays(d);
+                  setCustom(false);
+                }}
+                className={chip(days === d && !custom)}
+                aria-pressed={days === d && !custom}
               >
-                {periodLabel(d)}
+                {d} trading days
+                {d === p.defaultDays && (
+                  <span className="ml-1.5 rounded-full bg-violet px-2 py-0.5 text-xs text-white">
+                    Recommended
+                  </span>
+                )}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                setCustom(true);
+                setDays(customDays);
+              }}
+              className={chip(custom)}
+              aria-pressed={custom}
+            >
+              Custom
+            </button>
             <button
               type="button"
               onClick={() => setDays(SMART)}
@@ -161,6 +186,26 @@ export function WinBack(p: Props) {
               ✨ Later than usual
             </button>
           </div>
+          {custom && (
+            <label className="mt-2 flex items-center gap-2">
+              <span className="text-ink-soft">Not been back for</span>
+              <input
+                type="number"
+                min={1}
+                max={365}
+                inputMode="numeric"
+                value={customDays}
+                onChange={(e) => {
+                  const n = Math.max(1, Math.min(365, Number(e.target.value) || 1));
+                  setCustomDays(n);
+                  setDays(n);
+                }}
+                aria-label="Custom number of trading days"
+                className="field w-24 py-2"
+              />
+              <span className="text-ink-soft">trading days</span>
+            </label>
+          )}
           {days === SMART && (
             <p className="mt-2 text-sm text-ink-soft">
               Customers away about twice as long as they usually leave it. Uses
@@ -183,7 +228,7 @@ export function WinBack(p: Props) {
                 {matching.length} not back{" "}
                 {days === SMART
                   ? "as soon as usual"
-                  : `in ${periodLabel(days)}`}
+                  : `in ${days} trading days`}
                 {cooldown > 0 &&
                   ` · ${cooldown} messaged in the last ${p.gapDays} days`}
                 {optedOut > 0 && ` · ${optedOut} turned messages off`}

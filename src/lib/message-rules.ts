@@ -27,6 +27,8 @@ export type RecipientRow = {
   email_ok: boolean;
   opted_out: boolean;
   last_messaged_at: string | null;
+  /** Last "We miss you" sent to them. */
+  last_winback_at?: string | null;
   /** Messages in the last 24 hours. */
   today_count: number;
   regular: boolean;
@@ -62,12 +64,20 @@ export const ukDay = (d: string | Date) =>
 
 export type Eligibility = { ok: boolean; why: string };
 
-export function eligibility(r: RecipientRow, kind: MsgKind, now: number): Eligibility {
+/**
+ * winbackGap = the business's We miss you cooldown (14, 21 or 30 days). It applies to We miss you
+ * (after any message) and to group messages (after a We miss you), so another feature can't get round it.
+ */
+export function eligibility(r: RecipientRow, kind: MsgKind, now: number, winbackGap = WINBACK_GAP_DAYS): Eligibility {
   if (r.opted_out) return { ok: false, why: "Turned messages off" };
   if (kind === "direct") {
     if (r.today_count >= DIRECT_PER_DAY) return { ok: false, why: "Already messaged twice today" };
-  } else if (r.last_messaged_at) {
-    const gap = kind === "winback" ? WINBACK_GAP_DAYS : PROMO_GAP_DAYS;
+    return { ok: true, why: channelText(r) };
+  }
+  if (r.last_winback_at && now - new Date(r.last_winback_at).getTime() < winbackGap * DAY)
+    return { ok: false, why: `We miss you sent ${ukDay(r.last_winback_at)}` };
+  if (r.last_messaged_at) {
+    const gap = kind === "winback" ? winbackGap : PROMO_GAP_DAYS;
     if (now - new Date(r.last_messaged_at).getTime() < gap * DAY) return { ok: false, why: `Messaged ${ukDay(r.last_messaged_at)}` };
   }
   return { ok: true, why: channelText(r) };

@@ -1,3 +1,4 @@
+import { termsLine } from "@/lib/qualify";
 import { termsFor } from "@/lib/terms";
 import { appUrl, learnAppUrl } from "@/lib/url";
 import { notFound } from "next/navigation";
@@ -145,6 +146,7 @@ export default async function CardPage({ params, searchParams }: PageProps<"/c/[
           </>
         )}
       </p>
+      {termsLine(b) && <p className="mt-1 text-center text-sm text-ink-soft">{termsLine(b)}</p>}
 
       {/* Step 1: put it in the phone wallet. Always offered: we can't tell whether an
           earlier attempt actually finished, and re-adding the same card is harmless. */}

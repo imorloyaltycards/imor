@@ -1,3 +1,4 @@
+import { termsLine } from "../qualify";
 import { appUrl } from "../url";
 import "server-only";
 import crypto from "node:crypto";
@@ -198,6 +199,7 @@ export async function buildPkpass(b: Business, c: Card & { apple_auth_token: str
     c.message_quiet
       ? { key: "news", label: `From ${b.name}`, value: c.message || "Thanks for visiting!" }
       : { key: "news", label: `From ${b.name}`, value: c.message || "Thanks for visiting!", changeMessage: "%@" },
+    ...(termsLine(b) ? [{ key: "terms", label: "How it works", value: termsLine(b)! }] : []),
     { key: "code", label: "Card number", value: c.code },
     { key: "link", label: "Your card online", value: `${appUrl()}/c/${c.id}` },
     { key: "help", label: "Lost your phone?", value: `Add your email on your card page and we can move your ${r.mode === "points" ? "points" : "stamps"} to a new phone.` },

@@ -68,9 +68,9 @@ export async function nameImage(b: Business, width: number, height: number, opts
   );
 }
 
-/** The stamp card: filled stamps with the shop's picture, empty ones dashed, a gift on the last slot. */
+/** The stamp card: filled stamps with the shop's picture, empty ones dashed, then a gift slot for the free one (9 paid + 10th free). */
 export async function stampsImage(b: Business, filled: number, width: number, height: number, opts: { background?: string } = {}) {
-  const total = b.stamps_required;
+  const total = b.stamps_required + 1;
   const rows = total <= 6 ? 1 : total <= 20 ? 2 : 3;
   const cols = Math.ceil(total / rows);
   const cell = Math.min(width / cols, height / rows);
@@ -110,10 +110,10 @@ export async function stampsImage(b: Business, filled: number, width: number, he
                     border: on ? "none" : `${Math.max(2, Math.round(d * 0.035))}px dashed ${fg}80`,
                   }}
                 >
-                  {on ? (
-                    <StampIcon id={icon} color={textOn(b.accent_color)} cut={b.accent_color} size={iconPx} />
-                  ) : i === total - 1 ? (
+                  {i === total - 1 ? (
                     <GiftIcon color={`${fg}c0`} size={iconPx} />
+                  ) : on ? (
+                    <StampIcon id={icon} color={textOn(b.accent_color)} cut={b.accent_color} size={iconPx} />
                   ) : (
                     <div style={{ display: "flex", opacity: 0.35 }}>
                       <StampIcon id={icon} color={fg} cut={b.brand_color} size={Math.round(iconPx * 0.75)} />

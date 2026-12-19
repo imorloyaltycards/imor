@@ -24,6 +24,7 @@ type Props = {
   canSchedule: boolean;
   promoGap: number;
   perDay: number;
+  winbackGap: number;
 };
 
 const chip = (on: boolean) =>
@@ -49,10 +50,10 @@ export function SendMessage(p: Props) {
       p.rows
         .filter((r) => audience === "one" || audience === "picked" || inAudience(r, audience))
         .map((r) => {
-          const e = eligibility(r, kind, p.now);
+          const e = eligibility(r, kind, p.now, p.winbackGap);
           return { row: r, ok: e.ok, why: e.why };
         }),
-    [p.rows, audience, kind, p.now],
+    [p.rows, audience, kind, p.now, p.winbackGap],
   );
 
   const pick = (a: Audience) => {
@@ -64,7 +65,7 @@ export function SendMessage(p: Props) {
     else
       setSelected(
         new Set(
-          p.rows.filter((r) => inAudience(r, a) && eligibility(r, "group", p.now).ok).map((r) => r.id),
+          p.rows.filter((r) => inAudience(r, a) && eligibility(r, "group", p.now, p.winbackGap).ok).map((r) => r.id),
         ),
       );
   };
@@ -118,7 +119,7 @@ export function SendMessage(p: Props) {
           <p className="mt-2 text-xs text-ink-soft">
             {single
               ? `Up to ${p.perDay} messages a day to the same person.`
-              : `Nobody gets more than one message every ${p.promoGap} days.`}{" "}
+              : `Nobody gets more than one group message every ${p.promoGap} days, or any within ${p.winbackGap} days of a We miss you.`}{" "}
             People who tapped &quot;Stop messages&quot; never get one.
           </p>
         </section>

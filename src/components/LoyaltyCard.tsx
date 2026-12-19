@@ -40,8 +40,10 @@ export function LoyaltyCard({
   size?: "sm" | "md";
 }) {
   const fg = textOn(look.brand_color);
-  const total = look.stamps_required;
-  const stampCols = total <= 5 ? total : 5;
+  // Paid stamps, then one gift slot for the free one (e.g. 9 paid + 10th free).
+  const total = look.stamps_required + 1;
+  // One row up to 6, then even rows (10 = 5+5, 11 = 6+5).
+  const stampCols = total <= 6 ? total : Math.ceil(total / Math.ceil(total / 6));
   const rewardLine = look.reward_text;
   const nameStyle = nameStyleOf(look.name_style);
   const icon = stampIconOf(look);
@@ -87,7 +89,7 @@ export function LoyaltyCard({
         {look.mode === "stamps" ? (
           <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${stampCols}, minmax(0, 1fr))` }}>
             {Array.from({ length: total }).map((_, i) => {
-              const filled = i < stamps;
+              const filled = i < stamps || (i === total - 1 && rewards > 0);
               return (
                 <div
                   key={i}
@@ -98,10 +100,10 @@ export function LoyaltyCard({
                       : { borderColor: `${fg}70`, color: `${fg}90` }
                   }
                 >
-                  {filled ? (
+                  {i === total - 1 ? (
+                    <GiftIcon color={rewards > 0 ? textOn(look.accent_color) : `${fg}b0`} size={iconPx} />
+                  ) : filled ? (
                     <StampIcon id={icon} color={textOn(look.accent_color)} cut={look.accent_color} size={iconPx} />
-                  ) : i === total - 1 ? (
-                    <GiftIcon color={`${fg}b0`} size={iconPx} />
                   ) : (
                     <span className="opacity-40">
                       <StampIcon id={icon} color={fg} cut={look.brand_color} size={Math.round(iconPx * 0.7)} />
@@ -125,7 +127,7 @@ export function LoyaltyCard({
       </div>
 
       <div className={`relative flex justify-between gap-3 ${size === "sm" ? "mt-3 text-xs" : "mt-4 text-sm"}`}>
-        <span>{look.mode === "stamps" ? `${Math.min(stamps, total)} of ${total} stamps` : `${points} of ${look.points_required} points`}</span>
+        <span>{look.mode === "stamps" ? `${Math.min(stamps, look.stamps_required)} of ${look.stamps_required} stamps` : `${points} of ${look.points_required} points`}</span>
         {firstName && <span className="truncate">Member · {firstName}</span>}
       </div>
     </div>

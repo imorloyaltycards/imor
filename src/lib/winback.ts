@@ -2,6 +2,8 @@ import "server-only";
 import { one } from "./db";
 import { getCard, type Business, type Card } from "./store";
 import { recipientsFor } from "./messages";
+import { closuresFor } from "./settings";
+import { localDate, tradingDaysBetween } from "./trading";
 import { eligibility, WINBACK_GAP_DAYS, type RecipientRow } from "./message-rules";
 
 /**
@@ -21,19 +23,23 @@ export type Lapsed = RecipientRow & {
 
 /** Every customer who has visited at least once, with how long they've been away. The page filters. */
 export async function customersByAbsence(b: Business): Promise<Lapsed[]> {
-  const all = await recipientsFor(b);
+  // Counted in trading days: only days the business was open (opening days, minus closed dates).
+  const [all, closures] = await Promise.all([recipientsFor(b), closuresFor(b.id)]);
   const now = Date.now();
+  const tz = b.timezone || "Europe/London";
+  const open = b.open_days ?? 127;
+  const today = localDate(now, tz);
   return all
     .filter((r) => r.last_visit_at)
     .map((r) => {
-      const last = new Date(r.last_visit_at!).getTime();
-      const first = new Date(r.created_at).getTime();
+      const last = localDate(r.last_visit_at!, tz);
+      const first = localDate(r.created_at, tz);
       return {
         ...r,
-        days_away: (now - last) / 86_400_000,
-        usual_gap: r.total_visits >= 3 ? (last - first) / 86_400_000 / (r.total_visits - 1) : null,
+        days_away: tradingDaysBetween(last, today, open, closures),
+        usual_gap: r.total_visits >= 3 ? tradingDaysBetween(first, last, open, closures) / (r.total_visits - 1) : null,
         reachable: Boolean(r.wallet) || r.email_ok,
-        recently_messaged: !eligibility(r, "winback", now).ok && !r.opted_out,
+        recently_messaged: !eligibility(r, "winback", now, b.winback_cooldown_days ?? WINBACK_GAP_DAYS).ok && !r.opted_out,
       };
     });
 }

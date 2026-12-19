@@ -1,3 +1,4 @@
+import { termsLine } from "@/lib/qualify";
 import Link from "next/link";
 import { learnAppUrl } from "@/lib/url";
 import { notFound, redirect } from "next/navigation";
@@ -138,9 +139,10 @@ export default async function JoinPage({
       </h1>
       <p className="mt-2 text-center text-lg text-ink-soft">
         {b.mode === "stamps"
-          ? `${Math.ceil(b.stamps_required / Math.max(1, b.stamps_per_visit ?? 1))} visits = ${b.reward_text.toLowerCase()}`
+          ? `${Math.ceil(b.stamps_required / Math.max(1, b.stamps_per_visit ?? 1))} visits, then ${b.reward_text.toLowerCase()}`
           : `${b.points_per_visit} points a visit · ${b.reward_text} at ${b.points_required} points`}
       </p>
+      {termsLine(b) && <p className="mt-1 text-center text-sm text-ink-soft">{termsLine(b)}</p>}
 
       {status.ok ? (
         <form action={join} className="mt-8 flex flex-col gap-4">

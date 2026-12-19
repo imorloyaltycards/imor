@@ -35,7 +35,7 @@ export default async function PosterPage() {
             loyalty card
           </h1>
           <p className="mt-3 text-xl opacity-85">
-            {b.mode === "stamps" ? `${b.stamps_required} visits = ${b.reward_text.toLowerCase()}` : `${b.reward_text} at ${b.points_required} points`}
+            {b.mode === "stamps" ? `${b.stamps_required} visits, then ${b.reward_text.toLowerCase()}` : `${b.reward_text} at ${b.points_required} points`}
           </p>
         </div>
 

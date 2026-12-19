@@ -31,11 +31,13 @@ export async function recipientsFor(b: Business): Promise<RecipientRow[]> {
     b.mode === "points"
       ? `c.points < ${b.points_required} and c.points >= ${Math.max(0, b.points_required - 2 * b.points_per_visit)}`
       : `c.stamps < ${b.stamps_required} and c.stamps >= ${Math.max(1, b.stamps_required - 2 * spv)}`;
-  const rows = await q<RecipientRow & { last_visit_at: Date | null; created_at: Date; last_messaged_at: Date | null }>(
+  const rows = await q<RecipientRow & { last_visit_at: Date | null; created_at: Date; last_messaged_at: Date | null; last_winback_at: Date | null }>(
     `select c.id, c.first_name, c.last_visit_at, c.created_at, c.total_visits, c.wallet,
             (c.email is not null and c.email_verified and c.marketing_ok) as email_ok,
             c.messages_opt_out as opted_out,
             (select max(r.sent_at) from campaign_recipients r where r.card_id = c.id) as last_messaged_at,
+            (select max(r.sent_at) from campaign_recipients r join campaigns k on k.id = r.campaign_id
+              where r.card_id = c.id and k.kind = 'winback') as last_winback_at,
             (select count(*)::int from campaign_recipients r where r.card_id = c.id and r.sent_at > now() - interval '24 hours') as today_count,
             (c.total_visits >= 5 and c.last_visit_at > now() - interval '60 days') as regular,
             (c.created_at > now() - interval '30 days') as is_new,
@@ -51,15 +53,19 @@ export async function recipientsFor(b: Business): Promise<RecipientRow[]> {
     last_visit_at: r.last_visit_at ? new Date(r.last_visit_at).toISOString() : null,
     created_at: new Date(r.created_at).toISOString(),
     last_messaged_at: r.last_messaged_at ? new Date(r.last_messaged_at).toISOString() : null,
+    last_winback_at: r.last_winback_at ? new Date(r.last_winback_at).toISOString() : null,
   }));
 }
 
 /** SQL version of eligibility() for the server's final check at send time. */
-function eligibleSql(kind: MsgKind) {
-  return kind === "direct"
-    ? `(select count(*) from campaign_recipients r where r.card_id = c.id and r.sent_at > now() - interval '24 hours') < ${DIRECT_PER_DAY}`
-    : `not exists (select 1 from campaign_recipients r where r.card_id = c.id
-                    and r.sent_at > now() - make_interval(days => ${kind === "winback" ? WINBACK_GAP_DAYS : PROMO_GAP_DAYS}))`;
+function eligibleSql(kind: MsgKind, winbackGap: number) {
+  const gap = Math.max(WINBACK_GAP_DAYS, Math.min(60, Math.round(winbackGap) || WINBACK_GAP_DAYS));
+  if (kind === "direct")
+    return `(select count(*) from campaign_recipients r where r.card_id = c.id and r.sent_at > now() - interval '24 hours') < ${DIRECT_PER_DAY}`;
+  return `not exists (select 1 from campaign_recipients r join campaigns k on k.id = r.campaign_id
+                       where r.card_id = c.id and k.kind = 'winback' and r.sent_at > now() - make_interval(days => ${gap}))
+          and not exists (select 1 from campaign_recipients r where r.card_id = c.id
+                       and r.sent_at > now() - make_interval(days => ${kind === "winback" ? gap : PROMO_GAP_DAYS}))`;
 }
 
 export type SendInput = {
@@ -91,7 +97,7 @@ export async function sendCampaign(b: Business, input: SendInput, campaignId?: s
 
   const { id, sent, skipped } = await tx(async (t) => {
     const eligible = await t<Card>(
-      `select * from cards c where c.business_id = $1 and c.id = any($2::uuid[]) and not c.messages_opt_out and ${eligibleSql(kind)}`,
+      `select * from cards c where c.business_id = $1 and c.id = any($2::uuid[]) and not c.messages_opt_out and ${eligibleSql(kind, b.winback_cooldown_days ?? WINBACK_GAP_DAYS)}`,
       [b.id, ids],
     );
     let id = campaignId;

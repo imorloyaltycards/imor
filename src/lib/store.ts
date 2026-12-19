@@ -26,6 +26,14 @@ export type Business = {
   reward_text: string;
   mode: "stamps" | "points";
   stamps_required: number;
+  approval_mode?: "auto" | "staff";
+  qualify_kind?: "any" | "item" | "min_spend";
+  qualify_item?: string | null;
+  qualify_min_pence?: number | null;
+  programme_terms?: string | null;
+  open_days?: number;
+  timezone?: string;
+  winback_cooldown_days?: number;
   points_per_visit: number;
   points_required: number;
   max_stamps_per_day: number;
@@ -253,10 +261,19 @@ async function recentStamps(t: Q, cardId: string) {
 const SAME_VISIT_MINUTES = 10;
 
 /** Add one stamp inside a transaction, checking the shop's limits. */
-async function addStamp(b: Business, cardId: string, staffId: string | null, sameVisit: boolean) {
+async function addStamp(b: Business, cardId: string, staffId: string | null, sameVisit: boolean, scannedAt?: Date) {
   const res = await tx(async (t) => {
     const [c] = await t<Card>("select * from cards where id = $1 and business_id = $2 for update", [cardId, b.id]);
     if (!c) return { ok: false as const, error: "not_found" as const };
+    if (scannedAt) {
+      // Staff approval: one confirm per scan. A second tap (or a replayed request) adds nothing.
+      const [dup] = await t<{ id: string }>(
+        `select id from events where card_id = $1 and kind = 'stamp' and not undone and note is distinct from 'welcome bonus'
+           and created_at >= $2 order by created_at desc limit 1`,
+        [c.id, scannedAt],
+      );
+      if (dup) return { ok: false as const, error: "already_today" as const, card: c, undoEventId: dup.id };
+    }
     const recent = await recentStamps(t, c.id);
     if (sameVisit && (recent.minutesSinceLast == null || recent.minutesSinceLast > SAME_VISIT_MINUTES)) {
       return { ok: false as const, error: "no_recent_visit" as const, card: c };
@@ -358,6 +375,39 @@ export async function stamp(b: Business, raw: string, staffId: string | null): P
   }
 
   return addStamp(b, card.id, staffId, false);
+}
+
+/**
+ * Staff approval mode: identify the card and check the limits, but add nothing yet.
+ * Staff then see the qualifying terms and tap "Confirm & add". The limits are checked again on confirm.
+ */
+export async function checkScan(b: Business, raw: string, staffId: string | null): Promise<{ ok: true; card: Card } | Extract<ScanResult, { ok: false }>> {
+  const { card, otpOk } = await findCardForStaff(b.id, raw);
+  if (!card) {
+    track("scan_failed", b.id, null, "not_found", staffId);
+    return { ok: false, error: "not_found" };
+  }
+  if (!otpOk) {
+    track("scan_failed", b.id, card.id, "expired_code", staffId);
+    return { ok: false, error: "expired_code", card };
+  }
+  const recent = await recentStamps(q, card.id);
+  const check = checkStamp(recent.today, recent.minutesSinceLast, rulesOf(b), { sameVisit: false });
+  if (check.ok) return { ok: true, card };
+  const [last] = await q<{ id: string }>(
+    `select id from events where card_id = $1 and kind = 'stamp' and not undone and note is distinct from 'welcome bonus'
+       and created_at > now() - interval '15 minutes' order by created_at desc limit 1`,
+    [card.id],
+  );
+  track("scan_failed", b.id, card.id, check.reason, staffId);
+  return check.reason === "too_soon"
+    ? { ok: false, error: "too_soon", card, minutesLeft: check.minutesLeft, undoEventId: last?.id }
+    : { ok: false, error: "already_today", card, undoEventId: last?.id };
+}
+
+/** Staff approval mode: staff confirmed a qualifying purchase for a card they just scanned. */
+export async function confirmStamp(b: Business, cardId: string, staffId: string | null, scannedAt: Date): Promise<ScanResult> {
+  return addStamp(b, cardId, staffId, false, scannedAt);
 }
 
 export async function redeem(b: Business, cardId: string, staffId: string | null) {

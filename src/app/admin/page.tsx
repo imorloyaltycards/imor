@@ -57,7 +57,13 @@ async function saveDeal(businessId: string, fd: FormData) {
         newSlug,
       ]);
   }
-  const notes = String(fd.get("notes") ?? "").slice(0, 500);
+  let notes = String(fd.get("notes") ?? "").slice(0, 500);
+  // Time zone: set automatically (UK = Europe/London), hidden from owners; only corrected here.
+  const tz = String(fd.get("timezone") ?? "").trim();
+  if (tz && Intl.supportedValuesOf("timeZone").concat("UTC").includes(tz)) {
+    const changed = await q("update businesses set timezone = $2 where id = $1 and timezone is distinct from $2 returning id", [businessId, tz]);
+    if (changed.length) notes = `${notes ? `${notes} · ` : ""}Time zone set to ${tz}`.slice(0, 500);
+  }
   const plan = String(fd.get("plan") ?? "");
   const premiumUntilRaw = String(fd.get("premium_until") ?? "").trim();
   // A date (UK) means "Premium free until the end of that day"; empty clears it.
@@ -232,6 +238,11 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
 
   return (
     <main className="mx-auto w-full max-w-6xl px-5 py-8">
+      <datalist id="tz-list">
+        {["Europe/London", "Europe/Dublin", "Europe/Paris", "Europe/Madrid", "America/New_York", "Asia/Dubai", "UTC"].map((z) => (
+          <option key={z} value={z} />
+        ))}
+      </datalist>
       <div className="flex items-center justify-between">
         <h1 className="font-display text-3xl font-semibold">All shops</h1>
         <Link href="/portal" className="btn-ghost">
@@ -496,6 +507,15 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
                             .slice(0, 10)
                         : ""
                     }
+                    className="field py-3"
+                  />
+                </label>
+                <label>
+                  <span className="label">Time zone (owners don&apos;t see this)</span>
+                  <input
+                    name="timezone"
+                    list="tz-list"
+                    defaultValue={s.timezone ?? "Europe/London"}
                     className="field py-3"
                   />
                 </label>

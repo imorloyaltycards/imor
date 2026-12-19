@@ -15,17 +15,17 @@ export const THEMES = [
 ] as const;
 
 export const KINDS = {
-  cafe: { label: "Café", hint: "Coffee, bakery, desserts", icon: "☕", reward: "Free coffee", stamps: 10, theme: "espresso", perDay: 3, gap: 30, missDays: 4 },
+  cafe: { label: "Café", hint: "Coffee, bakery, desserts", icon: "☕", reward: "Free coffee", stamps: 9, theme: "espresso", perDay: 3, gap: 30, missDays: 4 },
   restaurant: { label: "Restaurant", hint: "Including takeaways", icon: "🍽️", reward: "Free dessert", stamps: 5, theme: "bordeaux", perDay: 1, gap: 0, missDays: 21 },
   barber: { label: "Barber", hint: "Barbers and hair salons", icon: "💈", reward: "Free haircut", stamps: 8, theme: "midnight", perDay: 1, gap: 0, missDays: 30 },
   nails: { label: "Nail bar", icon: "💅", reward: "Free nail art", stamps: 6, theme: "blush", perDay: 1, gap: 0, missDays: 30 },
   beauty: { label: "Beauty salon", icon: "💆", reward: "£10 off your next visit", stamps: 6, theme: "bordeaux", perDay: 1, gap: 0, missDays: 30 },
   massage: { label: "Massage & spa", icon: "🪷", reward: "Free 15-minute upgrade", stamps: 6, theme: "sage", perDay: 1, gap: 0, missDays: 30 },
-  drycleaner: { label: "Dry cleaner", icon: "👔", reward: "Free shirt clean", stamps: 10, theme: "ocean", perDay: 1, gap: 0, missDays: 21 },
+  drycleaner: { label: "Dry cleaner", icon: "👔", reward: "Free shirt clean", stamps: 9, theme: "ocean", perDay: 1, gap: 0, missDays: 21 },
   carwash: { label: "Car wash", icon: "🚗", reward: "Free wash", stamps: 8, theme: "ocean", perDay: 1, gap: 0, missDays: 30 },
-  retail: { label: "Retail shop", icon: "🛍️", reward: "£5 off your next visit", stamps: 10, theme: "midnight", perDay: 1, gap: 0, missDays: 30 },
-  fitness: { label: "Leisure & fitness", icon: "🏋️", reward: "Free class", stamps: 10, theme: "ocean", perDay: 1, gap: 0, missDays: 14 },
-  other: { label: "Other business", icon: "✨", reward: "Free treat", stamps: 10, theme: "sage", perDay: 1, gap: 0, missDays: 30 },
+  retail: { label: "Retail shop", icon: "🛍️", reward: "£5 off your next visit", stamps: 9, theme: "midnight", perDay: 1, gap: 0, missDays: 30 },
+  fitness: { label: "Leisure & fitness", icon: "🏋️", reward: "Free class", stamps: 9, theme: "ocean", perDay: 1, gap: 0, missDays: 14 },
+  other: { label: "Other business", icon: "✨", reward: "Free treat", stamps: 9, theme: "sage", perDay: 1, gap: 0, missDays: 30 },
 } as const;
 
 export type Kind = keyof typeof KINDS;
@@ -92,3 +92,6 @@ export const REFERRAL_PRESETS = {
   fitness: "Free class for you both",
   other: "Free treat",
 } as const;
+
+/** Stamp & Points Approval default (Asif 18 Dec): staff confirm each purchase for car washes and dry cleaners; automatic for everyone else. */
+export const defaultApproval = (kind: string): "auto" | "staff" => (kind === "carwash" || kind === "drycleaner" ? "staff" : "auto");

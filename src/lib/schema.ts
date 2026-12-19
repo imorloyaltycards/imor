@@ -392,4 +392,25 @@ create table if not exists cron_runs (
   result  jsonb,
   primary key (job, period)
 );
+-- A1 (19 Dec 2026): loyalty rules and Business settings. Add-only: existing businesses keep working as before
+-- (approval 'auto', open every day, Europe/London, We miss you cooldown 14 days).
+alter table businesses add column if not exists approval_mode text not null default 'auto';   -- auto | staff
+alter table businesses add column if not exists qualify_kind text not null default 'any';      -- any | item | min_spend
+alter table businesses add column if not exists qualify_item text;                             -- e.g. "Hot drinks", "Premium car wash"
+alter table businesses add column if not exists qualify_min_pence int;                         -- e.g. 500 = spend £5 or more
+alter table businesses add column if not exists programme_terms text;                          -- extra terms shown to customers and staff
+alter table businesses add column if not exists open_days int not null default 127;            -- bits Mon=1 .. Sun=64
+alter table businesses add column if not exists timezone text not null default 'Europe/London'; -- hidden; admins can correct
+alter table businesses add column if not exists winback_cooldown_days int not null default 14; -- 14 | 21 | 30
+create table if not exists closures (
+  id          uuid primary key default gen_random_uuid(),
+  business_id uuid not null references businesses(id) on delete cascade,
+  start_date  date not null,
+  end_date    date not null,
+  note        text,
+  created_at  timestamptz not null default now(),
+  removed_at  timestamptz,               -- kept for history and past reports
+  check (end_date >= start_date)
+);
+create index if not exists closures_business_idx on closures(business_id, start_date);
 `;

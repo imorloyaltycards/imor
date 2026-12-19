@@ -402,12 +402,15 @@ export function CardEditor({
                 onChange={(n) => set("stamps_per_visit", n)}
               />
               <Stepper
-                label="Stamps needed for reward"
+                label="Paid stamps before the reward"
                 value={v.stamps_required}
                 min={2}
                 max={30}
                 onChange={(n) => set("stamps_required", n)}
               />
+              <p className="-mt-2 text-sm text-ink-soft">
+                The card shows {v.stamps_required} stamps and a gift space: the reward comes on visit {Math.ceil(v.stamps_required / Math.max(1, v.stamps_per_visit)) + 1}.
+              </p>
             </>
           ) : (
             <>

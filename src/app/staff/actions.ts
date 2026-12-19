@@ -8,11 +8,14 @@ import { clearStaff, getOwner, getActiveStaff, setStaffSession } from "@/lib/ses
 import { getDevice, setLocked, consumeSetup } from "@/lib/devices";
 import { withDevice } from "@/lib/actor";
 import { trackNow } from "@/lib/metrics";
-import { getBusiness, getBusinessBySlug, getCard, redeem, stamp, stampExtra, undo, type Business, type Card, type ScanResult } from "@/lib/store";
+import { checkScan, confirmStamp, getBusiness, getBusinessBySlug, getCard, redeem, stamp, stampExtra, undo, type Business, type Card, type ScanResult } from "@/lib/store";
 import { hasFeature } from "@/lib/plan";
 import { availableRewards, canSendTreat, issueReward, redeemReward, rewardLine, rewardSettings } from "@/lib/rewards";
 import { notifyCustomer } from "@/lib/notify";
 import { onCardChanged } from "@/lib/wallet";
+import { qualifyText } from "@/lib/qualify";
+import { SignJWT, jwtVerify } from "jose";
+import { sessionKey } from "@/lib/session";
 
 export type StaffCardView = {
   id: string;
@@ -31,6 +34,32 @@ export type StaffCardView = {
 export type ScanView =
   | { ok: true; card: StaffCardView; eventId: string; rewardJustEarned: boolean; bonusApplied?: string; surprise?: string; referral?: string; secondVisit?: string; birthday?: string }
   | { ok: false; error: "not_found" | "expired_code" | "already_today" | "too_soon" | "no_recent_visit" | "signed_out"; card?: StaffCardView; minutesLeft?: number; undoEventId?: string; maxPerDay?: number };
+
+/**
+ * Staff approval mode: the scan found the card and it can take a stamp, but nothing is added until staff
+ * check the purchase and tap "Confirm & add". The ticket proves the card was really scanned (5 minutes).
+ */
+export type ConfirmView = { ok: null; card: StaffCardView; ticket: string; condition: string; terms: string | null };
+export type ScanReply = ScanView | ConfirmView;
+
+const TICKET_MINUTES = 5;
+async function scanTicket(cardId: string, businessId: string) {
+  return new SignJWT({ k: "scan", c: cardId, b: businessId })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime(`${TICKET_MINUTES}m`)
+    .sign(await sessionKey());
+}
+async function readTicket(ticket: string, businessId: string): Promise<{ cardId: string; at: Date } | null> {
+  try {
+    const { payload } = await jwtVerify(ticket, await sessionKey());
+    return payload.k === "scan" && payload.b === businessId && typeof payload.c === "string" && payload.iat
+      ? { cardId: payload.c, at: new Date(payload.iat * 1000) }
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 const view = async (c: Card, b: Business): Promise<StaffCardView> => ({
   rules: {
@@ -109,12 +138,35 @@ export async function staffLogout() {
   redirect("/staff");
 }
 
-export async function scanAction(raw: string): Promise<ScanView> {
+export async function scanAction(raw: string): Promise<ScanReply> {
   await learnAppUrl();
   const w = await who();
   if (!w) return { ok: false, error: "signed_out" };
   const b = (await getBusiness(w.businessId))!;
+  if (b.approval_mode === "staff") {
+    return withDevice(w.deviceId, async () => {
+      const r = await checkScan(b, raw, w.staffId);
+      if (!r.ok) return toView(r, b);
+      return {
+        ok: null,
+        card: await view(r.card, b),
+        ticket: await scanTicket(r.card.id, b.id),
+        condition: qualifyText(b),
+        terms: b.programme_terms?.trim() || null,
+      };
+    });
+  }
   return withDevice(w.deviceId, async () => toView(await stamp(b, raw, w.staffId), b));
+}
+
+/** Staff approval mode: "Confirm & add stamp/points" after checking the purchase. Limits are checked again here. */
+export async function confirmScanAction(ticket: string): Promise<ScanView> {
+  const w = await who();
+  if (!w) return { ok: false, error: "signed_out" };
+  const b = (await getBusiness(w.businessId))!;
+  const t = await readTicket(ticket, b.id);
+  if (!t) return { ok: false, error: "expired_code" };
+  return withDevice(w.deviceId, async () => toView(await confirmStamp(b, t.cardId, w.staffId, t.at), b));
 }
 
 /** "+1": another stamp for the same purchase, e.g. coffees bought for friends. */

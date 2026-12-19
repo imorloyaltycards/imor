@@ -50,6 +50,7 @@ export default async function MessagePage({ searchParams }: PageProps<"/portal/c
         canSchedule={hasFeature(b, "scheduled_messages")}
         promoGap={PROMO_GAP_DAYS}
         perDay={DIRECT_PER_DAY}
+        winbackGap={b.winback_cooldown_days ?? 14}
       />
 
       <section className="mt-6">

@@ -8,7 +8,7 @@ import { checkSecret, hashSecret } from "@/lib/crypto";
 import { clearOwner, setOwnerSession } from "@/lib/session";
 import { requireBusiness, requireOwner } from "@/lib/owner";
 import { changeRules, getBusiness, previewRuleChange, rulesOf, uniqueSlug } from "@/lib/store";
-import { KINDS, THEMES, type Kind } from "@/lib/presets";
+import { defaultApproval, KINDS, THEMES, type Kind } from "@/lib/presets";
 import { onBusinessChanged, onCardChanged } from "@/lib/wallet";
 import { hasFeature } from "@/lib/plan";
 
@@ -81,8 +81,8 @@ export async function createBusiness(
   const theme = THEMES.find((t) => t.id === preset.theme)!;
   const slug = await uniqueSlug(name);
   const [b] = await q<{ id: string }>(
-    `insert into businesses (slug, name, kind, brand_color, accent_color, reward_text, stamps_required, max_stamps_per_day, stamp_gap_minutes)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
+    `insert into businesses (slug, name, kind, brand_color, accent_color, reward_text, stamps_required, max_stamps_per_day, stamp_gap_minutes, approval_mode)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
     [
       slug,
       name,
@@ -93,6 +93,7 @@ export async function createBusiness(
       preset.stamps,
       preset.perDay,
       preset.gap,
+      defaultApproval(kind),
     ],
   );
   await q("update owners set business_id = $2 where id = $1", [
@@ -790,4 +791,75 @@ export async function resetPasswordAction(
     [r.owner_id],
   );
   redirect("/portal/login?reset=1");
+}
+
+// ---------- Business settings (A1) ----------
+
+const ymd = (v: FormDataEntryValue | null) => {
+  const s = String(v ?? "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+};
+
+export async function saveOpeningDaysAction(_p: FormState, fd: FormData): Promise<FormState> {
+  const b = await requireBusiness();
+  let mask = 0;
+  for (let i = 0; i < 7; i++) if (fd.get(`d${i}`) === "1") mask |= 1 << i;
+  if (!mask) return { error: "Tick at least one day you're open." };
+  await q("update businesses set open_days = $2 where id = $1", [b.id, mask]);
+  revalidatePath("/portal/settings");
+  return { ok: "Opening days saved." };
+}
+
+export async function addClosureAction(_p: FormState, fd: FormData): Promise<FormState> {
+  const b = await requireBusiness();
+  const { addClosure } = await import("@/lib/settings");
+  const start = ymd(fd.get("start"));
+  const end = ymd(fd.get("end")) ?? start;
+  if (!start || !end) return { error: "Pick the first day you're closed." };
+  if (end < start) return { error: "The last day can't be before the first day." };
+  const days = (Date.parse(end) - Date.parse(start)) / 86_400_000;
+  if (days > 366) return { error: "A closure can be at most a year long." };
+  const note = String(fd.get("note") ?? "").trim().slice(0, 80) || null;
+  await addClosure(b.id, start, end, note);
+  revalidatePath("/portal/settings");
+  return { ok: "Closure added." };
+}
+
+export async function removeClosureAction(fd: FormData) {
+  const b = await requireBusiness();
+  const { removeClosure } = await import("@/lib/settings");
+  await removeClosure(b.id, String(fd.get("id") ?? ""));
+  revalidatePath("/portal/settings");
+}
+
+export async function saveQualifyingAction(_p: FormState, fd: FormData): Promise<FormState> {
+  const b = await requireBusiness();
+  const kind = String(fd.get("qualify_kind") ?? "any");
+  if (!["any", "item", "min_spend"].includes(kind)) return { error: "Pick what counts as a purchase." };
+  const item = String(fd.get("qualify_item") ?? "").trim().slice(0, 60);
+  const pounds = String(fd.get("qualify_min") ?? "").trim().replace(/^£/, "");
+  const pence = pounds ? Math.round(parseFloat(pounds) * 100) : NaN;
+  if (kind === "item" && !item) return { error: "Say which product or service counts, e.g. Hot drinks." };
+  if (kind === "min_spend" && (!Number.isFinite(pence) || pence < 50 || pence > 100_000))
+    return { error: "Enter a minimum spend between £0.50 and £1,000." };
+  const terms = String(fd.get("programme_terms") ?? "").trim().slice(0, 200) || null;
+  const approval = String(fd.get("approval_mode") ?? b.approval_mode ?? "auto") === "staff" ? "staff" : "auto";
+  await q(
+    "update businesses set qualify_kind = $2, qualify_item = $3, qualify_min_pence = $4, programme_terms = $5, approval_mode = $6 where id = $1",
+    [b.id, kind, kind === "item" ? item : null, kind === "min_spend" ? pence : null, terms, approval],
+  );
+  const { getBusiness } = await import("@/lib/store");
+  const fresh = await getBusiness(b.id);
+  if (fresh) await onBusinessChanged(fresh); // terms appear on the back of the Wallet cards
+  revalidatePath("/portal/settings");
+  return { ok: "Saved." };
+}
+
+export async function saveMessageSettingsAction(_p: FormState, fd: FormData): Promise<FormState> {
+  const b = await requireBusiness();
+  const days = Number(fd.get("winback_cooldown_days"));
+  if (![14, 21, 30].includes(days)) return { error: "Pick 14, 21 or 30 days." };
+  await q("update businesses set winback_cooldown_days = $2 where id = $1", [b.id, days]);
+  revalidatePath("/portal/settings");
+  return { ok: "Saved." };
 }

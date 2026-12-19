@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { termsFor, type Terms } from "@/lib/terms";
-import { extraStampAction, giveTreatAction, redeemAction, sendTreatAction, scanAction, undoAction, type ScanView, type StaffCardView } from "./actions";
+import { confirmScanAction, extraStampAction, giveTreatAction, redeemAction, sendTreatAction, scanAction, undoAction, type ConfirmView, type ScanView, type StaffCardView } from "./actions";
 
 /**
  * The staff screen. One job: point the camera at the customer's card.
  * The stamp (or points) is added the moment the code is read: no extra tap.
  * Then: big name (to check it's their card), progress, Undo, "+1" for extra purchases, and Give reward if one is ready.
+ * Staff approval mode (owner setting): the scan shows the qualifying purchase first and staff tap "Confirm & add".
  */
 
 type TreatOptions = { canSend: boolean; canCustom: boolean; presets: string[] };
@@ -83,15 +84,12 @@ export function Scanner(p: Props) {
   const [typing, setTyping] = useState(false);
   const [camError, setCamError] = useState(false);
   const [pending, start] = useTransition();
+  const [confirm, setConfirm] = useState<ConfirmView | null>(null);
   const busy = useRef(false);
 
-  const handle = useCallback((raw: string) => {
-    if (busy.current) return;
-    busy.current = true;
-    scanner.current?.stop();
-    if (navigator.vibrate) navigator.vibrate(60);
-    start(async () => {
-      const r = await scanAction(raw);
+  /** Show what a scan (or a staff confirm) did. */
+  const show = useCallback((r: ScanView) => {
+      setConfirm(null);
       setResult(r);
       if (r.ok) setLastOk({ name: r.card.firstName, progress: termsFor(r.card.rules).progress(r.card.stamps, r.card.points) });
       setCard(r.card ?? null);
@@ -111,8 +109,34 @@ export function Scanner(p: Props) {
       );
       setNoticeBad(false);
       setAdded(r.ok ? 1 : 0);
-    });
   }, []);
+
+  const handle = useCallback((raw: string) => {
+    if (busy.current) return;
+    busy.current = true;
+    scanner.current?.stop();
+    if (navigator.vibrate) navigator.vibrate(60);
+    start(async () => {
+      const r = await scanAction(raw);
+      if (r.ok === null) {
+        // Staff approval: check the purchase first.
+        setResult(null);
+        setConfirm(r);
+        setCard(r.card);
+        setUndoId(null);
+        setNotice(null);
+        setAdded(0);
+        return;
+      }
+      show(r);
+    });
+  }, [show]);
+
+  const doConfirm = () =>
+    confirm &&
+    start(async () => {
+      show(await confirmScanAction(confirm.ticket));
+    });
 
   useEffect(() => {
     let cancelled = false;
@@ -136,6 +160,7 @@ export function Scanner(p: Props) {
 
   const next = useCallback(() => {
     setResult(null);
+    setConfirm(null);
     setCard(null);
     setUndoId(null);
     setNotice(null);
@@ -245,7 +270,7 @@ export function Scanner(p: Props) {
       }
     });
 
-  const showing = result !== null;
+  const showing = result !== null || confirm !== null;
   const err = result && !result.ok ? errorText(result, p.maxPerDay, t) : null;
   const canExtra = card && (result?.ok || (result?.ok === false && result.error === "too_soon"));
 
@@ -299,9 +324,15 @@ export function Scanner(p: Props) {
       {showing && (
         <div className="flex flex-1 flex-col">
           <div
-            className={`rounded-3xl p-6 text-center ${err ? (isLimit(result) ? "bg-gold/25" : "bg-bad/10") : "bg-good/10"}`}
+            className={`rounded-3xl p-6 text-center ${confirm ? "bg-soft" : err ? (isLimit(result) ? "bg-gold/25" : "bg-bad/10") : "bg-good/10"}`}
           >
-            {err ? (
+            {confirm ? (
+              <>
+                <div className="text-sm font-semibold uppercase tracking-[0.18em] text-violet">Check the purchase</div>
+                <div className="mt-2 text-3xl font-semibold">{confirm.condition}</div>
+                {confirm.terms && <div className="mt-1 text-ink-soft">{confirm.terms}</div>}
+              </>
+            ) : err ? (
               <>
                 <div className="text-5xl">{isLimit(result) ? "✋" : "⚠️"}</div>
                 <div className="mt-2 text-2xl font-semibold">{err.title}</div>
@@ -364,6 +395,10 @@ export function Scanner(p: Props) {
               onSend={doSendTreat}
               onCancel={() => setSheet(null)}
             />
+          ) : confirm ? (
+            <button onClick={doConfirm} disabled={pending} className="btn-primary mt-4 w-full py-5 text-xl">
+              {pending ? "Adding…" : `✓ Confirm & add ${t.mode === "stamps" ? (t.perVisit === 1 ? "stamp" : "stamps") : "points"}`}
+            </button>
           ) : (
             <>
               {canExtra && (
@@ -385,8 +420,8 @@ export function Scanner(p: Props) {
                 ↩ Undo
               </button>
             )}
-            <button onClick={next} className="btn-primary flex-[2] py-5 text-xl">
-              Next customer
+            <button onClick={next} className={`${confirm ? "btn-ghost" : "btn-primary"} flex-[2] py-5 text-xl`}>
+              {confirm ? "No purchase, skip" : "Next customer"}
             </button>
           </div>
         </div>
