@@ -1,51 +1,27 @@
-import Link from "next/link";
 import { requireBusiness } from "@/lib/owner";
-import { effectiveStatus, trialDaysLeft } from "@/lib/store";
+import { effectiveStatus } from "@/lib/store";
 import { getOwner, isAdminEmail } from "@/lib/session";
+import { one } from "@/lib/db";
 import { logout } from "../actions";
-import { Wordmark } from "@/components/Wordmark";
-import { NavLinks } from "./NavLinks";
+import { PortalHeader } from "@/components/portal/PortalHeader";
 
+/** Merchant portal frame from the approved Stitch screens: sticky header, content at 1200 / 768 / 390 px. */
 export default async function PortalLayout({ children }: LayoutProps<"/portal">) {
   const b = await requireBusiness();
   const o = await getOwner();
   const status = effectiveStatus(b);
-  const daysLeft = trialDaysLeft(b);
+  const owner = o ? await one<{ name: string }>("select name from owners where id = $1", [o.ownerId]) : null;
+  const first = owner?.name.trim().split(/\s+/)[0];
 
   return (
-    <div className="flex flex-1 flex-col">
-      <header className="border-b border-line bg-paper/80 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4">
-          <div className="flex items-center gap-4">
-            <Wordmark href="/portal" tagline={false} className="text-[34px]" />
-            <span className="hidden text-ink-soft sm:inline">{b.name}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            {o && isAdminEmail(o.email) && (
-              <Link href="/admin" className="rounded-xl px-3 py-2 text-sm text-ink-soft hover:bg-cream">
-                Admin
-              </Link>
-            )}
-            <form action={logout}>
-              <button className="rounded-xl px-3 py-2 text-sm text-ink-soft hover:bg-cream">Log out</button>
-            </form>
-          </div>
-        </div>
-        <NavLinks />
-      </header>
-
-      {status === "trial" && (
-        <div className="bg-soft px-5 py-2 text-center text-sm text-violet">
-          Free trial: <span className="font-semibold">{daysLeft} days left</span>
-        </div>
-      )}
+    <div className="flex flex-1 flex-col bg-light-background font-body text-light-on-background">
+      <PortalHeader ownerFirstName={first} isAdmin={!!o && isAdminEmail(o.email)} logout={logout} />
       {status === "restricted" && (
-        <div className="bg-bad/10 px-5 py-2 text-center text-sm text-bad">
+        <div role="status" className="border-b border-light-error/20 bg-light-error-container px-s-lg py-s-sm text-center font-body text-body-sm text-light-error">
           Your plan is paused. Existing cards still work, but new customers can&apos;t join.
         </div>
       )}
-
-      <main className="mx-auto w-full max-w-5xl flex-1 px-5 py-5">{children}</main>
+      <main className="mx-auto flex w-full flex-1 flex-col px-s-lg py-s-lg sm:max-w-[768px] sm:px-s-xl sm:py-s-xl lg:max-w-[1200px]">{children}</main>
     </div>
   );
 }

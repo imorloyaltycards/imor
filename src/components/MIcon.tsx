@@ -5,7 +5,7 @@ export function MIcon({ name, size = 24, className = "" }: { name: string; size?
   const d = MATERIAL_PATHS[name];
   if (!d) return null;
   return (
-    <svg viewBox="0 -960 960 960" width={size} height={size} fill="currentColor" aria-hidden className={`inline-block shrink-0 ${className}`}>
+    <svg viewBox="0 -960 960 960" width={size} height={size} fill="currentColor" aria-hidden className={`shrink-0 ${className}`}>
       <path d={d} />
     </svg>
   );

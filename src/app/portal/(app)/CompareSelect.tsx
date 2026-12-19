@@ -8,7 +8,7 @@ export function CompareSelect({ value }: { value: "previous" | "last_year" }) {
   const path = usePathname();
   const sp = useSearchParams();
   return (
-    <label className="flex items-center gap-2 text-sm text-ink-soft">
+    <label className="flex items-center gap-s-sm font-label text-label-sm text-light-on-surface-variant">
       Compare with
       <select
         value={value}
@@ -18,7 +18,7 @@ export function CompareSelect({ value }: { value: "previous" | "last_year" }) {
           else qs.set("cmp", e.target.value);
           router.push(`${path}?${qs.toString()}`, { scroll: false });
         }}
-        className="h-10 rounded-xl border-2 border-line bg-white px-2 text-sm font-medium text-ink"
+        className="min-h-[36px] cursor-pointer rounded-st border border-light-outline-variant bg-light-surface px-s-md py-s-xs font-label text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple"
       >
         <option value="previous">the period before</option>
         <option value="last_year">same dates last year</option>

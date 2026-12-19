@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
+import { MIcon } from "./MIcon";
 import { RANGE_KEYS, RANGE_LABEL, rangeText, type RangeKey } from "@/lib/date-range";
 
 /**
@@ -53,8 +54,9 @@ export function DateRangePicker({
   const customReady = from && to && from <= to && to <= today;
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <label className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-s-sm">
+      <label className="flex items-center gap-s-sm">
+        <MIcon name="calendar_today" size={18} className="text-light-on-surface-variant" />
         <span className="sr-only">{label}</span>
         <select
           value={key}
@@ -63,7 +65,7 @@ export function DateRangePicker({
             setKey(k);
             if (k !== "custom") go(k);
           }}
-          className="h-10 rounded-xl border-2 border-line bg-white pl-3 pr-8 text-sm font-medium focus:border-violet focus:outline-none"
+          className="min-h-[36px] cursor-pointer rounded-st border border-light-outline-variant bg-light-surface py-s-xs pr-s-2xl pl-s-md font-label text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple"
         >
           {RANGE_KEYS.map((k) => (
             <option key={k} value={k}>
@@ -74,21 +76,21 @@ export function DateRangePicker({
       </label>
       {key === "custom" ? (
         <form
-          className="flex flex-wrap items-end gap-2"
+          className="flex flex-wrap items-center gap-s-xs rounded-st border border-light-outline-variant bg-light-background p-s-xs"
           onSubmit={(e) => {
             e.preventDefault();
             if (customReady) go("custom", from, to);
           }}
         >
-          <label className="flex flex-col text-xs text-ink-soft">
+          <label className="flex items-center gap-s-xs font-label text-label-sm text-light-on-surface-variant">
             From
-            <input type="date" value={from} max={to || today} min="2020-01-01" onChange={(e) => setFrom(e.target.value)} className="h-10 rounded-xl border-2 border-line bg-white px-2 text-sm text-ink" required />
+            <input type="date" value={from} max={to || today} min="2020-01-01" onChange={(e) => setFrom(e.target.value)} className="min-h-[32px] rounded-st border border-light-outline-variant bg-light-surface px-s-sm font-body text-body-sm tabular-nums text-light-on-surface" required />
           </label>
-          <label className="flex flex-col text-xs text-ink-soft">
+          <label className="flex items-center gap-s-xs font-label text-label-sm text-light-on-surface-variant">
             To
-            <input type="date" value={to} min={from || "2020-01-01"} max={today} onChange={(e) => setTo(e.target.value)} className="h-10 rounded-xl border-2 border-line bg-white px-2 text-sm text-ink" required />
+            <input type="date" value={to} min={from || "2020-01-01"} max={today} onChange={(e) => setTo(e.target.value)} className="min-h-[32px] rounded-st border border-light-outline-variant bg-light-surface px-s-sm font-body text-body-sm tabular-nums text-light-on-surface" required />
           </label>
-          <button disabled={!customReady} className="h-10 rounded-xl bg-violet px-4 text-sm font-semibold text-white disabled:opacity-50">
+          <button disabled={!customReady} className="min-h-[32px] cursor-pointer rounded-st bg-light-primary px-s-sm font-label text-label-sm text-light-on-primary disabled:opacity-50">
             Apply
           </button>
           <button
@@ -97,20 +99,20 @@ export function DateRangePicker({
               setKey(fallback);
               go(fallback);
             }}
-            className="h-10 rounded-xl px-3 text-sm text-ink-soft hover:bg-soft"
+            className="min-h-[32px] cursor-pointer rounded-st px-s-sm font-label text-label-sm text-light-on-surface-variant hover:bg-light-surface"
           >
             Reset
           </button>
         </form>
       ) : (
-        <span className="text-sm text-ink-soft">{rangeText(value)}</span>
+        <span className="font-label text-label-sm tabular-nums text-light-on-surface-variant">{rangeText(value)}</span>
       )}
       {loading && (
-        <span className="text-sm text-ink-soft" role="status">
+        <span className="font-label text-label-sm text-light-on-surface-variant" role="status">
           Loading…
         </span>
       )}
-      {value.error && <span className="w-full text-sm text-bad">{value.error}</span>}
+      {value.error && <span className="w-full font-body text-body-sm text-light-error">{value.error}</span>}
     </div>
   );
 }
