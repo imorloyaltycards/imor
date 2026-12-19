@@ -421,7 +421,7 @@ export function Scanner(p: Props) {
               </button>
             )}
             <button onClick={next} className={`${confirm ? "btn-ghost" : "btn-primary"} flex-[2] py-5 text-xl`}>
-              {confirm ? "No purchase, skip" : "Next customer"}
+              {confirm ? "Cancel scan" : "Next customer"}
             </button>
           </div>
         </div>

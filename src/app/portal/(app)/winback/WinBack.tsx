@@ -183,7 +183,7 @@ export function WinBack(p: Props) {
               className={chip(days === SMART)}
               aria-pressed={days === SMART}
             >
-              ✨ Later than usual
+              ✨ Overdue for their usual visit
             </button>
           </div>
           {custom && (

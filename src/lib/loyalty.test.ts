@@ -85,3 +85,28 @@ describe("daily limit", () => {
     expect(ukDayKey(new Date("2027-06-30T23:30:00Z"))).toBe("01/07/2027");
   });
 });
+
+describe("Larks: 10 paid stamps -> 9 paid + 10th free", () => {
+  const stamps9: Rules = { ...stamps10, stamps_required: 9 };
+  const cases: [string, { stamps: number; points: number; rewards_available: number }, { stamps: number; points: number; rewards_available: number }][] = [
+    ["new card stays empty", zero, zero],
+    ["part-filled card keeps its stamps", { ...zero, stamps: 5 }, { ...zero, stamps: 5 }],
+    ["8 stamps stay 8 (one more paid visit to the reward)", { ...zero, stamps: 8 }, { ...zero, stamps: 8 }],
+    ["9 stamps unlock the reward now", { ...zero, stamps: 9 }, { ...zero, stamps: 0, rewards_available: 1 }],
+    ["earned rewards are kept", { ...zero, stamps: 3, rewards_available: 2 }, { ...zero, stamps: 3, rewards_available: 2 }],
+    ["earned reward + 9 stamps = 2 rewards", { ...zero, stamps: 9, rewards_available: 1 }, { ...zero, stamps: 0, rewards_available: 2 }],
+  ];
+  for (const [name, before, after] of cases) {
+    it(name, () => {
+      expect(applyRuleChange(before, stamps10, stamps9)).toEqual(after);
+    });
+  }
+  it("never takes anything away from any card", () => {
+    for (let s = 0; s < 10; s++)
+      for (let r = 0; r < 3; r++) {
+        const a = applyRuleChange({ ...zero, stamps: s, rewards_available: r }, stamps10, stamps9);
+        expect(a.rewards_available).toBeGreaterThanOrEqual(r);
+        expect(a.stamps + a.rewards_available * 9).toBeGreaterThanOrEqual(s + r * 9);
+      }
+  });
+});
