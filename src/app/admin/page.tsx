@@ -14,7 +14,7 @@ import {
 } from "@/lib/platform";
 import { getOwner, isAdminEmail } from "@/lib/session";
 import { ActionForm } from "@/components/ActionForm";
-import { sendEmail } from "@/lib/email";
+import { emailAllowed, sendEmail } from "@/lib/email";
 import { effectiveStatus, slugify, type Business } from "@/lib/store";
 import { recentRuns, runBackup, runRestoreTest } from "@/lib/backup-jobs";
 
@@ -135,6 +135,8 @@ async function testEmail(
         "RESEND_API_KEY isn't set on this server, so emails only go to the log.",
     };
   const to = String(fd.get("to") ?? "").trim() || admin.email;
+  if (!emailAllowed(to))
+    return { error: `Blocked: ${to} isn't on this site's EMAIL_ALLOW list, so nothing was sent (test-site safety net).` };
   try {
     await sendEmail(
       to,
