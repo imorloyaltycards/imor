@@ -38,7 +38,16 @@ function sa(): ServiceAccount {
 
 const issuer = () => process.env.GOOGLE_WALLET_ISSUER_ID!;
 
-export const classId = (b: Business) => `${issuer()}.imor_${b.slug.replace(/[^a-z0-9]/g, "_")}`;
+/**
+ * WALLET_ID_PREFIX keeps the preview's Google card designs apart from live ones. Without it, a shop with the
+ * same web address on preview and live (e.g. larks-cafe) shares one Google class, so saving a design on
+ * preview would change the live cards. Set WALLET_ID_PREFIX=preview on the preview service only.
+ */
+const envPrefix = () => {
+  const p = (process.env.WALLET_ID_PREFIX ?? "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  return p ? `${p}_` : "";
+};
+export const classId = (b: Business) => `${issuer()}.imor_${envPrefix()}${b.slug.replace(/[^a-z0-9]/g, "_")}`;
 export const objectId = (c: Card) => `${issuer()}.card_${c.id.replace(/-/g, "")}`;
 
 export function loyaltyClass(b: Business) {

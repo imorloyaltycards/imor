@@ -44,6 +44,33 @@ async function withWorkersClient<R>(fn: (s: Sql) => Promise<R>): Promise<R> {
   }
 }
 
+/**
+ * Apply the database structure (SCHEMA) only when it has changed, one instance at a time,
+ * and take a snapshot of every table first (A0 Safety). All in one transaction: if the change
+ * fails, nothing is left half-done.
+ */
+async function migrate(sql: Sql, schema: string) {
+  const { schemaHash, snapshotBeforeMigration } = await import("./backup");
+  const hash = schemaHash();
+  await sql.begin(async (t) => {
+    const tx = t as unknown as Sql;
+    await tx.unsafe("select pg_advisory_xact_lock(hashtext($1))", [`imor-migrate-${schema}`]);
+    await tx.unsafe(`set local search_path to ${schema}, public, extensions`);
+    await tx.unsafe(
+      `create table if not exists ${schema}.imor_migrations (hash text primary key, applied_at timestamptz not null default now(), snapshot text)`,
+    );
+    const done = await tx.unsafe(`select 1 from ${schema}.imor_migrations where hash = $1`, [hash]);
+    if (done.length) return;
+    // Snapshots live in the same database (free plan: 500 MB), so skip them once it gets big;
+    // the daily off-site backup still covers it.
+    const [{ mb }] = await tx.unsafe<{ mb: number }[]>("select (pg_database_size(current_database()) / 1048576)::int as mb");
+    const snapshot = mb < 150 ? await snapshotBeforeMigration(tx, schema) : null;
+    await tx.unsafe(SCHEMA);
+    await tx.unsafe(`insert into ${schema}.imor_migrations (hash, snapshot) values ($1, $2)`, [hash, snapshot]);
+    console.log(`[db] ${schema}: structure updated (${hash})${snapshot ? `, snapshot ${snapshot}` : ""}`);
+  });
+}
+
 async function makeNodeDriver(): Promise<Driver> {
   // Trimmed: secrets uploaded from a text file often end with a newline.
   const url = process.env.DATABASE_URL?.trim();
@@ -65,12 +92,12 @@ async function makeNodeDriver(): Promise<Driver> {
         }) as Promise<R>;
       if (process.env.DB_AUTO_MIGRATE !== "false") {
         await sql.unsafe(`create schema if not exists ${schema}`);
-        await scoped((t) => t.unsafe(SCHEMA));
+        await migrate(sql, schema);
       }
       return { q: (text, params) => scoped((t) => wrap(t)(text, params)), tx: (fn) => scoped((t) => fn(wrap(t))) };
     }
 
-    if (process.env.DB_AUTO_MIGRATE !== "false") await sql.unsafe(SCHEMA);
+    if (process.env.DB_AUTO_MIGRATE !== "false") await migrate(sql, "public");
     return { q: wrap(sql), tx: (fn) => sql.begin((t) => fn(wrap(t as unknown as Sql))) as never };
   }
 
@@ -108,4 +135,13 @@ export const tx = async <R>(fn: (q: Q) => Promise<R>): Promise<R> => {
 export async function one<T = Record<string, unknown>>(text: string, params?: unknown[]) {
   const rows = await q<T>(text, params);
   return rows[0] ?? null;
+}
+
+/** A separate raw connection for backups and restore tests (not scoped to one schema). Caller must end() it. */
+export async function rawConnection(): Promise<{ sql: Sql; schema: string } | null> {
+  const url = process.env.DATABASE_URL?.trim();
+  if (!url) return null;
+  const { default: postgres } = await import("postgres");
+  const sql = postgres(url, { prepare: false, max: 1, onnotice: () => {}, ssl: /localhost|127\.0\.0\.1/.test(url) ? false : "require" });
+  return { sql, schema: process.env.DB_SCHEMA?.trim() || "public" };
 }
