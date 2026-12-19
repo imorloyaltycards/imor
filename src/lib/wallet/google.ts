@@ -14,6 +14,10 @@ import { progressLabel, rulesOf } from "./shared";
  *   GOOGLE_WALLET_ISSUER_ID            the number shown in the Google Pay & Wallet Console
  *   GOOGLE_WALLET_SERVICE_ACCOUNT_FILE path to the service account JSON key (Cloud Run: mounted from Secret Manager)
  *     or GOOGLE_WALLET_SERVICE_ACCOUNT_B64 the same file, base64 encoded
+ *     or GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL for KEYLESS mode (no key file anywhere): the app runs as its Cloud Run
+ *       service account (Application Default Credentials from the metadata server) and impersonates this Wallet
+ *       account through the IAM Credentials API (generateAccessToken + signJwt). The runtime account needs only
+ *       "Service Account Token Creator" on this one Wallet account.
  *
  * One loyalty *class* per shop (its look), one loyalty *object* per customer card.
  * The QR code on the pass rotates every 30 seconds (TOTP), so a screenshot or a
@@ -25,8 +29,46 @@ type ServiceAccount = { client_email: string; private_key: string };
 export function googleConfigured() {
   return Boolean(
     process.env.GOOGLE_WALLET_ISSUER_ID &&
-      (process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_FILE || process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_B64),
+      (process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_FILE || process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_B64 || keylessEmail()),
   );
+}
+
+/** Keyless mode: the Wallet service account to impersonate (only when no key file is configured). */
+function keylessEmail() {
+  if (process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_FILE || process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_B64) return null;
+  return process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL?.trim() || null;
+}
+
+const WALLET_SCOPE = "https://www.googleapis.com/auth/wallet_object.issuer";
+const IAM_CREDENTIALS = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts";
+let runtimeCache: { token: string; exp: number } | null = null;
+
+/** Application Default Credentials on Cloud Run: a token for the service's own runtime account, from the metadata server. */
+async function runtimeToken() {
+  if (runtimeCache && runtimeCache.exp > Date.now() + 60_000) return runtimeCache.token;
+  const res = await fetch("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token", {
+    headers: { "Metadata-Flavor": "Google" },
+  });
+  if (!res.ok) throw new Error(`Metadata token error ${res.status}`);
+  const j = (await res.json()) as { access_token: string; expires_in: number };
+  runtimeCache = { token: j.access_token, exp: Date.now() + j.expires_in * 1000 };
+  return j.access_token;
+}
+
+async function iamCredentials<T>(email: string, method: "generateAccessToken" | "signJwt", body: unknown): Promise<T> {
+  const res = await fetch(`${IAM_CREDENTIALS}/${encodeURIComponent(email)}:${method}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${await runtimeToken()}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`IAM Credentials ${method} error ${res.status}: ${await res.text()}`);
+  return (await res.json()) as T;
+}
+
+/** Signs a JWT as the Wallet account without ever holding its private key (Google signs it; RS256). */
+export async function keylessSignJwt(email: string, claims: Record<string, unknown>) {
+  const r = await iamCredentials<{ signedJwt: string }>(email, "signJwt", { payload: JSON.stringify(claims) });
+  return r.signedJwt;
 }
 
 function sa(): ServiceAccount {
@@ -135,12 +177,25 @@ export function loyaltyObject(b: Business, c: Card, treats: Reward[] = []) {
 
 /** "Add to Google Wallet" link. The class and object are created on first save. */
 export async function saveUrl(b: Business, c: Card) {
+  const payload = { loyaltyClasses: [loyaltyClass(b)], loyaltyObjects: [loyaltyObject(b, c, await availableRewards(c.id))] };
+  const keyless = keylessEmail();
+  if (keyless) {
+    const jwt = await keylessSignJwt(keyless, {
+      iss: keyless,
+      aud: "google",
+      typ: "savetowallet",
+      iat: Math.floor(Date.now() / 1000),
+      origins: [appUrl()],
+      payload,
+    });
+    return `https://pay.google.com/gp/v/save/${jwt}`;
+  }
   const acct = sa();
   const key = await importPKCS8(acct.private_key, "RS256");
   const jwt = await new SignJWT({
     typ: "savetowallet",
     origins: [appUrl()],
-    payload: { loyaltyClasses: [loyaltyClass(b)], loyaltyObjects: [loyaltyObject(b, c, await availableRewards(c.id))] },
+    payload,
   })
     .setProtectedHeader({ alg: "RS256", typ: "JWT" })
     .setIssuer(acct.client_email)
@@ -156,9 +211,15 @@ let tokenCache: { token: string; exp: number } | null = null;
 
 async function accessToken() {
   if (tokenCache && tokenCache.exp > Date.now() + 60_000) return tokenCache.token;
+  const keyless = keylessEmail();
+  if (keyless) {
+    const r = await iamCredentials<{ accessToken: string; expireTime: string }>(keyless, "generateAccessToken", { scope: [WALLET_SCOPE], lifetime: "3600s" });
+    tokenCache = { token: r.accessToken, exp: Date.parse(r.expireTime) };
+    return r.accessToken;
+  }
   const acct = sa();
   const key = await importPKCS8(acct.private_key, "RS256");
-  const assertion = await new SignJWT({ scope: "https://www.googleapis.com/auth/wallet_object.issuer" })
+  const assertion = await new SignJWT({ scope: WALLET_SCOPE })
     .setProtectedHeader({ alg: "RS256", typ: "JWT" })
     .setIssuer(acct.client_email)
     .setAudience("https://oauth2.googleapis.com/token")

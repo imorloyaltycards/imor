@@ -1,5 +1,5 @@
 import { learnAppUrl } from "@/lib/url";
-import { q } from "@/lib/db";
+import { one, q } from "@/lib/db";
 import { requireBusiness } from "@/lib/owner";
 import { ActionForm } from "@/components/ActionForm";
 import {
@@ -14,12 +14,13 @@ import { ukDate } from "@/lib/date-range";
 import { hasFeature } from "@/lib/plan";
 import { termsFor } from "@/lib/terms";
 import { rangeFor } from "@/lib/date-range-server";
-import { inRange } from "@/lib/date-range";
+import { inRange, rangeText } from "@/lib/date-range";
 import { DateRangePicker } from "@/components/DateRangePicker";
 import { Pager } from "@/components/Pager";
 import { listDevices } from "@/lib/devices";
 import { setSwitchStaffAction } from "../../device-actions";
-import { CopyButton, DeviceIcon, Devices, type DeviceRow } from "./Devices";
+import { CopyButton, Devices, StatusChip, type DeviceRow } from "./Devices";
+import { MIcon } from "@/components/MIcon";
 
 type Row = {
   kind: "staff" | "device" | "owner";
@@ -34,6 +35,7 @@ type Row = {
   undos: number;
   blocked: number;
   reversed: number;
+  last_at: string | null;
 };
 
 export const metadata = { title: "Staff & Devices" };
@@ -46,17 +48,21 @@ const BY_REWARD = (col: "redeemed" | "issued") =>
   `(case a.kind when 'staff' then r.${col}_by_staff = a.id when 'device' then r.${col}_by_staff is null and r.${col}_by_device = a.id
                else r.${col}_by_owner end)`;
 
-function ago(d: string | null) {
-  if (!d) return null;
-  const m = Math.round((Date.now() - Date.parse(d)) / 60000);
-  return m < 2
-    ? "just now"
-    : m < 60
-      ? `${m} min ago`
-      : m < 1440
-        ? `${Math.round(m / 60)} h ago`
-        : `${Math.round(m / 1440)} days ago`;
+const LONDON = { timeZone: "Europe/London" } as const;
+const dayKey = (d: Date) => d.toLocaleDateString("en-CA", LONDON);
+/** "Today, 10:42", "Yesterday" or "14/11/2026" (UK time). */
+function lastText(d: string | Date) {
+  const t = new Date(d);
+  if (dayKey(t) === dayKey(new Date())) return `Today, ${t.toLocaleTimeString("en-GB", { ...LONDON, hour: "2-digit", minute: "2-digit" })}`;
+  if (dayKey(t) === dayKey(new Date(Date.now() - 86_400_000))) return "Yesterday";
+  return t.toLocaleDateString("en-GB", LONDON);
 }
+function deviceSub(d: { set_up_at: string | Date | null; last_seen_at: string | Date | null; setup_expires: string | Date | null }) {
+  if (d.set_up_at) return `Paired ${shortDate(d.set_up_at)}${d.last_seen_at ? ` · Last activity ${lastText(d.last_seen_at).toLowerCase()}` : ""}`;
+  const left = d.setup_expires ? Math.round((new Date(d.setup_expires).getTime() - Date.now()) / 60000) : 0;
+  return left > 0 ? `Single-use link expires in ${left} mins` : "Not set up yet";
+}
+const shortDate = (d: string | Date) => new Date(d).toLocaleDateString("en-GB", { ...LONDON, day: "numeric", month: "short" });
 
 export default async function StaffPage({
   searchParams,
@@ -102,7 +108,8 @@ export default async function StaffPage({
            (select count(*)::int from metrics e where e.business_id = $1 and ${BY("e")} and e.kind = 'scan_failed'
                and e.detail in ('too_soon','already_today') and ${SINCE("e.created_at")}) as blocked,
            (select count(*)::int from events u join events e on e.id::text = u.note
-              where u.business_id = $1 and u.kind = 'undo' and u.by_owner and ${BY("e")} and ${SINCE("u.created_at")}) as reversed
+              where u.business_id = $1 and u.kind = 'undo' and u.by_owner and ${BY("e")} and ${SINCE("u.created_at")}) as reversed,
+           (select max(e.created_at) from events e where e.business_id = $1 and ${BY("e")}) as last_at
          from a`,
         [b.id, range.from, range.to],
       )
@@ -113,7 +120,7 @@ export default async function StaffPage({
     name: d.name,
     setUp: Boolean(d.set_up_at),
     locked: d.locked,
-    lastSeen: d.set_up_at ? ago(d.last_seen_at) : null,
+    sub: deviceSub(d),
   }));
   const alerts = insights ? await openAlerts(b.id) : [];
   const alertPage = Math.max(1, Math.min(500, Number(sp.page) || 1));
@@ -137,8 +144,14 @@ export default async function StaffPage({
         [b.id, range.from, range.to],
       )
     : [];
-  const staff = await q<{ id: string; name: string; created_at: string }>(
-    "select id, name, created_at from staff where business_id = $1 and active order by created_at",
+  const staff = await q<{ id: string; name: string; created_at: string; last_at: string | null }>(
+    `select s.id, s.name, s.created_at, (select max(e.created_at) from events e where e.staff_id = s.id) as last_at
+       from staff s where s.business_id = $1 and s.active order by s.created_at`,
+    [b.id],
+  );
+  const owner = await one<{ name: string; last_at: string | null }>(
+    `select o.name, (select max(e.created_at) from events e where e.business_id = $1 and e.staff_id is null and e.device_id is null) as last_at
+       from owners o where o.business_id = $1 order by o.created_at limit 1`,
     [b.id],
   );
   const appUrl = await learnAppUrl();
@@ -166,430 +179,384 @@ export default async function StaffPage({
     const str = qs.toString();
     return `/portal/staff${str ? `?${str}` : ""}`;
   };
-  const chip = (active: boolean) =>
-    `rounded-full px-3.5 py-1.5 text-sm font-medium ${active ? "bg-ink text-white" : "bg-soft text-ink-soft"}`;
   const staffLink = `${appUrl}/staff/${b.slug}`;
+  const showAll = sp.cols === "all";
+  const colsHref = (all: boolean) => {
+    const qs = new URLSearchParams();
+    for (const k of ["range", "from", "to", "show"] as const) if (typeof sp[k] === "string") qs.set(k, sp[k] as string);
+    if (all) qs.set("cols", "all");
+    const str = qs.toString();
+    return `/portal/staff${str ? `?${str}` : ""}#activity`;
+  };
+  const focus = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple";
+  const card = "flex flex-col gap-s-md rounded-st-lg border border-light-outline-variant bg-light-surface p-s-lg sm:p-s-xl";
+  const outlineBtn = `inline-flex min-h-[40px] items-center justify-center gap-s-xs rounded-st border border-light-outline-variant bg-light-surface px-s-md font-label text-label-md text-light-on-surface hover:border-light-primary ${focus}`;
+  const pinInput =
+    "min-h-[44px] rounded-st border border-light-outline bg-light-surface px-s-md font-body text-body-lg tracking-[0.3em] text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-2 focus:ring-brand-purple/20";
+  const when = (d: string) => new Date(d).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const unitWord = t.Units.toLowerCase();
+  const detailLine = (r: Row) =>
+    `${r.visits} visits · ${r.extras} extra · ${r.treats_sent} treats sent · ${r.undos} undos · ${r.blocked} blocked scans · ${r.reversed} reversed by you`;
 
   return (
-    <div>
-      <h1 className="font-display text-3xl font-semibold">
-        Staff &amp; Devices
-      </h1>
-      <p className="mt-1 text-ink-soft">
-        Manage who can scan loyalty cards at your business. You can use both.
-      </p>
+    <div className="flex flex-col gap-s-lg lg:gap-s-xl">
+      <section className="flex flex-col gap-s-xs">
+        <h1 className="font-headline text-headline-sm text-light-on-surface sm:text-headline-md">Staff &amp; Devices</h1>
+        <p className="font-body text-body-md text-light-on-surface-variant">Choose how your team scans loyalty cards.</p>
+      </section>
 
-      <div className="mt-5 grid gap-4 md:grid-cols-2">
+      <section className="grid grid-cols-1 items-stretch gap-s-md sm:grid-cols-2 sm:gap-s-lg lg:gap-s-xl">
         {/* Staff */}
-        <section className="panel flex flex-col">
-          <svg
-            viewBox="0 0 28 24"
-            fill="none"
-            className="h-7 w-8 text-violet"
-            aria-hidden
-          >
-            <circle
-              cx="9"
-              cy="7"
-              r="4.5"
-              stroke="currentColor"
-              strokeWidth="2"
-            />
-            <circle
-              cx="20"
-              cy="8"
-              r="3.5"
-              stroke="currentColor"
-              strokeWidth="2"
-            />
-            <path
-              d="M1.5 22c0-4.4 3.4-7.5 7.5-7.5s7.5 3.1 7.5 7.5M17 15.2c.9-.4 1.9-.7 3-.7 3.6 0 6.5 2.7 6.5 6.5"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-            />
-          </svg>
-          <h2 className="mt-2 font-display text-xl font-semibold">Staff</h2>
-          <p className="text-sm text-ink-soft">
-            Individual staff with their own PIN.
-          </p>
-          <div className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
-            {staff.length === 0 && (
-              <p className="text-sm text-ink-soft">
-                No staff yet. You can always scan cards yourself.
-              </p>
-            )}
-            {staff.map((x) => (
-              <div
-                key={x.id}
-                className="rounded-2xl border border-line px-3 py-2.5"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-soft text-sm font-semibold">
-                    {x.name.slice(0, 1)}
-                  </div>
-                  <div className="min-w-0 flex-1 truncate font-medium">
-                    {x.name}
-                  </div>
-                  <span className="rounded-full bg-good/15 px-2.5 py-0.5 text-sm font-medium text-good">
-                    Active
-                  </span>
+        <article className="relative flex flex-col justify-between gap-s-lg rounded-st-lg border border-light-outline-variant bg-light-surface p-s-lg sm:p-s-xl">
+          <div className="flex flex-col gap-s-md">
+            <div className="flex items-start justify-between gap-s-md">
+              <div className="flex flex-col gap-s-xs">
+                <div className="flex items-center gap-s-sm">
+                  <MIcon name="badge" size={22} className="hidden text-light-primary lg:block" />
+                  <h2 className="font-title text-title-lg text-light-on-surface">Staff</h2>
                 </div>
-                <details className="mt-1 text-sm">
-                  <summary className="inline-block cursor-pointer list-none rounded-lg px-2 py-1 text-ink-soft hover:bg-soft">
-                    Has left
-                  </summary>
-                  <form
-                    action={removeStaff.bind(null, x.id)}
-                    className="mt-1 px-2"
-                  >
-                    <p className="text-ink-soft">
-                      Their PIN stops working straight away. Their name stays on
-                      past visits.
-                    </p>
-                    <button className="btn-ghost mt-2 py-2">
-                      Yes, {x.name} has left
-                    </button>
-                  </form>
-                </details>
+                <p className="font-body text-body-md text-light-on-surface-variant max-lg:text-body-sm">Each staff member has their own PIN.</p>
               </div>
-            ))}
-            {past.length > 0 && (
-              <details>
-                <summary className="cursor-pointer text-sm text-ink-soft underline underline-offset-4">
-                  People who have left ({past.length})
-                </summary>
-                <div className="mt-2 flex flex-col gap-2">
-                  {past.map((x) => (
-                    <form
-                      key={x.id}
-                      action={reactivateStaff.bind(null, x.id)}
-                      className="flex flex-wrap items-center gap-2 rounded-2xl border border-line px-3 py-2"
-                    >
-                      <span className="flex-1 font-medium">{x.name}</span>
-                      <input
-                        name="pin"
-                        required
-                        inputMode="numeric"
-                        pattern="[0-9]{4}"
-                        maxLength={4}
-                        aria-label={`New PIN for ${x.name}`}
-                        placeholder="New PIN"
-                        className="field w-28 py-2 tracking-[0.3em]"
-                      />
-                      <button className="btn-ghost py-2">Bring back</button>
-                    </form>
-                  ))}
-                </div>
-                {sp.e === "pintaken" && (
-                  <p className="mt-2 text-bad">
-                    Someone already uses that PIN. Pick another.
-                  </p>
-                )}
-                {sp.e === "pin4" && (
-                  <p className="mt-2 text-bad">PIN must be 4 numbers.</p>
-                )}
-              </details>
-            )}
-            <details className="group">
-              <summary className="btn-primary mt-1 w-full cursor-pointer list-none py-3 text-center group-open:hidden">
-                + Add staff member
+              {/* the button sits here visually; its form opens below the header */}
+              <span className="min-h-[40px] w-[150px] shrink-0 sm:w-[160px]" aria-hidden />
+            </div>
+            <details className="group/add">
+              <summary
+                className={`absolute right-s-lg top-s-lg inline-flex min-h-[40px] cursor-pointer list-none items-center gap-s-xs rounded-st bg-light-primary px-s-md font-label text-label-md text-light-on-primary hover:bg-light-primary-hover sm:right-s-xl sm:top-s-xl [&::-webkit-details-marker]:hidden ${focus}`}
+              >
+                <MIcon name="person_add" size={18} className="hidden lg:block" />
+                Add staff member
               </summary>
-              <div className="rounded-2xl border border-line p-3">
-                <div className="font-semibold">Add staff member</div>
+              <div className="flex flex-col gap-s-sm rounded-st-md border border-light-outline-variant bg-light-background p-s-md">
+                <p className="font-title text-title-md text-light-on-surface">Add staff member</p>
                 <ActionForm
                   action={addStaff}
                   submit="Add"
-                  className="mt-2 flex flex-col gap-3"
-                  submitClass="btn-primary w-full py-3"
+                  className="grid grid-cols-1 gap-s-sm sm:grid-cols-2"
+                  submitClass={`sm:col-span-2 inline-flex min-h-[44px] items-center justify-center rounded-st bg-light-primary px-s-lg font-label text-label-lg text-light-on-primary hover:bg-light-primary-hover ${focus}`}
                 >
-                  <label>
-                    <span className="label">Name</span>
+                  <label className="flex flex-col gap-s-xs">
+                    <span className="font-label text-label-md text-light-on-surface">Name</span>
                     <input
                       name="name"
                       required
                       maxLength={30}
-                      className="field"
+                      className="min-h-[44px] rounded-st border border-light-outline bg-light-surface px-s-md font-body text-body-lg text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-2 focus:ring-brand-purple/20"
                     />
                   </label>
-                  <label>
-                    <span className="label">4-number PIN</span>
-                    <input
-                      name="pin"
-                      required
-                      inputMode="numeric"
-                      pattern="[0-9]{4}"
-                      maxLength={4}
-                      className="field tracking-[0.4em]"
-                    />
+                  <label className="flex flex-col gap-s-xs">
+                    <span className="font-label text-label-md text-light-on-surface">4-number PIN</span>
+                    <input name="pin" required inputMode="numeric" pattern="[0-9]{4}" maxLength={4} className={pinInput} />
                   </label>
                 </ActionForm>
               </div>
             </details>
-          </div>
-          <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-3 text-sm">
-            <span className="text-ink-soft">Staff sign-in:</span>
-            <a
-              href={`/staff/${b.slug}`}
-              target="_blank"
-              rel="noreferrer"
-              className="btn-ghost py-2"
-            >
-              Open scanner
-            </a>
-            <CopyButton text={staffLink} className="btn-ghost py-2" />
-          </div>
-          <form
-            action={setSwitchStaffAction.bind(null, !b.switch_staff)}
-            className="mt-2 flex items-center justify-between gap-3 text-sm"
-          >
-            <span className="text-ink-soft">
-              &ldquo;Switch staff&rdquo; button on the till, for staff sharing
-              one phone
-            </span>
-            <button
-              className={`rounded-full px-3 py-1.5 font-medium ${b.switch_staff ? "bg-violet text-white" : "bg-soft text-ink-soft"}`}
-              aria-pressed={Boolean(b.switch_staff)}
-            >
-              {b.switch_staff ? "On" : "Off"}
-            </button>
-          </form>
-        </section>
-
-        {/* Shared devices */}
-        <section className="panel">
-          <DeviceIcon className="h-7 w-6 text-violet" />
-          <h2 className="mt-2 font-display text-xl font-semibold">
-            Shared devices
-          </h2>
-          <p className="text-sm text-ink-soft">
-            For a phone or tablet the whole team uses. Best for busy counters:
-            scans need no PIN and show under the device name.
-          </p>
-          <div className="mt-3 border-t border-line pt-3">
-            <Devices devices={deviceRows} />
-          </div>
-          <p className="mt-3 text-xs text-ink-soft">
-            Undo and sending a treat on a shared device ask for a staff PIN, so
-            you always know who did it.
-          </p>
-        </section>
-      </div>
-
-      {insights && (
-        <section className="mt-8">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="font-display text-2xl font-semibold">Activity</h2>
-              <p className="text-ink-soft">
-                Staff and devices together. Nothing here is sent to your staff.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <DateRangePicker
-                screen="staff"
-                value={range}
-                today={range.today}
-                fallback="7d"
-              />
-              <nav
-                className="flex flex-wrap gap-2"
-                aria-label="Filter activity"
-              >
-                {(["all", "staff", "devices"] as const).map((x) => (
-                  <Link
-                    key={x}
-                    href={filterHref({ show: x })}
-                    className={chip(show === x)}
-                  >
-                    {x === "all" ? "All" : x === "staff" ? "Staff" : "Devices"}
-                  </Link>
-                ))}
-              </nav>
-            </div>
-          </div>
-
-          {alerts.length > 0 && (
-            <div className="mt-4 flex flex-col gap-2">
-              {alerts.map((a) => (
-                <div
-                  key={a.id}
-                  className="flex flex-wrap items-center gap-3 rounded-2xl border border-gold bg-gold/15 px-4 py-3"
-                >
-                  <span aria-hidden>⚠️</span>
-                  <div className="min-w-0 flex-1">
-                    <div className="font-semibold">
-                      {ALERT_LABEL[a.kind] ?? "Check this"}
-                    </div>
-                    <div className="text-sm">
-                      {a.detail} ·{" "}
-                      {new Date(a.created_at).toLocaleString("en-GB", {
-                        timeZone: "Europe/London",
-                        day: "numeric",
-                        month: "short",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </div>
+            <div className="divide-y divide-light-outline-variant border-t border-light-outline-variant">
+              <div className="flex items-center justify-between gap-s-md py-s-md">
+                <div className="flex min-w-0 flex-col">
+                  <span className="truncate font-title text-title-md text-light-on-surface">{owner?.name ?? "You"} (Owner)</span>
+                  <span className="font-body text-body-sm text-light-on-surface-variant">
+                    Email sign-in{owner?.last_at ? ` · Last activity ${lastText(owner.last_at).toLowerCase()}` : ""}
+                  </span>
+                </div>
+                <StatusChip tone="good">Active</StatusChip>
+              </div>
+              {staff.map((x) => (
+                <div key={x.id} className="flex items-center justify-between gap-s-md py-s-md">
+                  <div className="flex min-w-0 flex-col">
+                    <span className="truncate font-title text-title-md text-light-on-surface">{x.name}</span>
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      PIN set{x.last_at ? ` · Last activity ${lastText(x.last_at).toLowerCase()}` : " · No activity yet"}
+                    </span>
                   </div>
-                  {a.card_id && (
-                    <Link
-                      href={`/portal/customers/${a.card_id}`}
-                      className="text-sm text-violet underline underline-offset-4"
-                    >
-                      See their card
-                    </Link>
-                  )}
-                  <form action={dismissAlertAction.bind(null, a.id)}>
-                    <button className="rounded-xl px-3 py-1.5 text-sm text-ink-soft hover:bg-paper">
-                      Looks fine
-                    </button>
-                  </form>
+                  <div className="flex items-center gap-s-xs">
+                    <StatusChip tone="good">Active</StatusChip>
+                    <details className="relative">
+                      <summary
+                        aria-label={`${x.name} actions`}
+                        className={`flex h-[36px] w-[36px] cursor-pointer list-none items-center justify-center rounded-st text-light-on-surface-variant hover:bg-light-background [&::-webkit-details-marker]:hidden ${focus}`}
+                      >
+                        <MIcon name="more_vert" size={20} />
+                      </summary>
+                      <div className="absolute right-0 top-[40px] z-30 flex w-[240px] flex-col gap-s-xs rounded-st-md border border-light-outline-variant bg-light-surface p-s-sm shadow-md">
+                        <Link href="/portal/staff?show=staff#activity" className="rounded-st-sm px-s-sm py-s-sm font-label text-label-md text-light-on-surface hover:bg-light-background">
+                          View activity
+                        </Link>
+                        <form action={removeStaff.bind(null, x.id)} className="flex flex-col gap-s-xs border-t border-light-outline-variant px-s-sm pt-s-sm">
+                          <p className="font-body text-body-sm text-light-on-surface-variant">Has left? Their PIN stops working straight away. Their name stays on past visits.</p>
+                          <button className={`min-h-[36px] rounded-st bg-light-error px-s-sm font-label text-label-md text-light-on-error ${focus}`}>
+                            Yes, {x.name} has left
+                          </button>
+                        </form>
+                      </div>
+                    </details>
+                  </div>
                 </div>
               ))}
             </div>
-          )}
-
-          <div className="mt-4 overflow-x-auto rounded-3xl border border-line bg-paper">
-            <table className="w-full min-w-[720px] text-left">
-              <thead className="text-sm text-ink-soft">
-                <tr>
-                  <th className="px-5 py-3 font-medium">Staff / Device</th>
-                  <th className="px-3 py-3 text-right font-medium">Visits</th>
-                  <th className="px-3 py-3 text-right font-medium">
-                    {t.Units}
-                  </th>
-                  <th className="px-3 py-3 text-right font-medium">
-                    Extra purchases
-                  </th>
-                  <th className="px-3 py-3 text-right font-medium">Rewards</th>
-                  <th className="px-3 py-3 text-right font-medium">
-                    Treats sent
-                  </th>
-                  <th className="px-3 py-3 text-right font-medium">Undos</th>
-                  <th className="px-3 py-3 text-right font-medium">
-                    Blocked scans
-                  </th>
-                  <th className="px-3 py-3 text-right font-medium">
-                    Reversed by you
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.length === 0 && (
-                  <tr className="border-t border-line">
-                    <td colSpan={9} className="px-5 py-4 text-ink-soft">
-                      Nothing yet in this period.
-                    </td>
-                  </tr>
-                )}
-                {visible.map((r) => (
-                  <tr
-                    key={`${r.kind}:${r.id ?? "owner"}`}
-                    className="border-t border-line"
-                  >
-                    <td className="px-5 py-2.5 font-medium">
-                      <span className="flex items-center gap-2">
-                        {r.kind === "device" ? (
-                          <DeviceIcon className="h-4 w-4 text-violet" />
-                        ) : (
-                          <span
-                            className="flex h-5 w-5 items-center justify-center rounded-full bg-soft text-[11px]"
-                            aria-hidden
-                          >
-                            {r.name.slice(0, 1)}
-                          </span>
-                        )}
-                        {r.name}
+            {staff.length === 0 && <p className="font-body text-body-sm text-light-on-surface-variant">No staff yet. You can always scan cards yourself.</p>}
+          </div>
+          <div className="flex flex-col gap-s-md">
+            {past.length > 0 && (
+              <details className="group border-t border-light-outline-variant pt-s-md" open={sp.e === "pintaken" || sp.e === "pin4"}>
+                <summary className="flex cursor-pointer list-none items-center justify-between font-label text-label-md text-light-on-surface-variant hover:text-light-on-surface [&::-webkit-details-marker]:hidden">
+                  <span>Former staff ({past.length})</span>
+                  <MIcon name="expand_more" size={18} className="transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="flex flex-col divide-y divide-light-outline-variant pt-s-sm">
+                  {past.map((x) => (
+                    <form key={x.id} action={reactivateStaff.bind(null, x.id)} className="flex flex-wrap items-center justify-between gap-s-sm py-s-sm">
+                      <span className="flex flex-col">
+                        <span className="font-body text-body-md text-light-on-surface-variant">{x.name}</span>
+                        <StatusChip tone="off">Revoked</StatusChip>
                       </span>
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      {r.visits}
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      {r.units}
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      {r.extras}
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      {r.redeemed}
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      {r.treats_sent}
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      {r.undos}
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      {r.blocked}
-                    </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      {r.reversed}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="mt-2 text-sm text-ink-soft">
-            {t.Units} counts everything added, including extra purchases.
-            &ldquo;Blocked scans&rdquo; are scans iMor refused because the card
-            had just been scanned or hit its daily limit. Anything done with a
-            staff PIN on a shared device counts under that person. To reverse a
-            wrong visit, open the customer and tap Reverse. If something looks
-            unusual, we&apos;ll show it here and email you (at most once a day).
-          </p>
-
-          <div className="mt-6">
-            <h3 className="font-semibold">Fraud alert history</h3>
-            {history.length === 0 ? (
-              <p className="mt-1 text-sm text-ink-soft">No alerts in this period.</p>
-            ) : (
-              <>
-                <ul className="mt-2 space-y-1 text-sm">
-                  {history.slice(0, 25).map((a) => (
-                    <li key={a.id}>
-                      <span className="text-ink-soft">{ukDate(new Date(a.created_at).toLocaleDateString("en-CA", { timeZone: "Europe/London" }))}</span> ·{" "}
-                      <span className="font-medium">{ALERT_LABEL[a.kind] ?? "Check this"}</span>: {a.detail}
-                      {a.dismissed_at ? <span className="text-ink-soft"> · marked fine</span> : ""}
-                    </li>
+                      <span className="flex items-center gap-s-xs">
+                        <input
+                          name="pin"
+                          required
+                          inputMode="numeric"
+                          pattern="[0-9]{4}"
+                          maxLength={4}
+                          aria-label={`New PIN for ${x.name}`}
+                          placeholder="New PIN"
+                          className={`${pinInput} w-[120px] text-body-md`}
+                        />
+                        <button className={outlineBtn}>Bring back</button>
+                      </span>
+                    </form>
                   ))}
-                </ul>
-                <Pager page={alertPage} more={history.length > 25} sp={sp} path="/portal/staff" />
-              </>
+                </div>
+                {sp.e === "pintaken" && <p className="pt-s-xs font-body text-body-sm text-light-error">Someone already uses that PIN. Pick another.</p>}
+                {sp.e === "pin4" && <p className="pt-s-xs font-body text-body-sm text-light-error">PIN must be 4 numbers.</p>}
+              </details>
             )}
-          </div>
-
-          {reversals.length > 0 && (
-            <div className="mt-6">
-              <h3 className="font-semibold">Undos and reversals</h3>
-              <ul className="mt-2 space-y-1 text-sm">
-                {reversals.map((u) => (
-                  <li key={u.id}>
-                    <Link
-                      href={`/portal/customers/${u.card_id}`}
-                      className="text-violet underline underline-offset-4"
-                    >
-                      {u.first_name}
-                    </Link>{" "}
-                    · {u.kind === "redeem" ? "reward" : "visit"}{" "}
-                    {u.by_owner
-                      ? `reversed by you${u.reason ? `: ${u.reason}` : ""}`
-                      : `undone by ${u.who ?? "you on the till"}`}{" "}
-                    ·{" "}
-                    {new Date(u.created_at).toLocaleString("en-GB", {
-                      timeZone: "Europe/London",
-                      day: "numeric",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </li>
-                ))}
-              </ul>
+            <div className="flex flex-wrap items-center gap-s-sm border-t border-light-outline-variant pt-s-md">
+              <span className="font-label text-label-md text-light-on-surface-variant">Staff sign-in:</span>
+              <a href={`/staff/${b.slug}`} target="_blank" rel="noreferrer" className={outlineBtn}>
+                <MIcon name="open_in_new" size={16} />
+                Open scanner
+              </a>
+              <CopyButton text={staffLink} />
             </div>
-          )}
+          </div>
+        </article>
+
+        {/* Shared devices */}
+        <Devices
+          devices={deviceRows}
+          footer={
+            <form action={setSwitchStaffAction.bind(null, !b.switch_staff)} className="flex flex-col gap-s-xs border-t border-light-outline-variant pt-s-md">
+              <button type="submit" aria-pressed={Boolean(b.switch_staff)} className={`flex w-full items-center justify-between gap-s-md rounded-st-sm text-left ${focus}`}>
+                <span className="font-title text-title-md text-light-on-surface">Allow quick staff switching</span>
+                <span
+                  aria-hidden
+                  className={`flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-st-sm border ${b.switch_staff ? "border-light-primary bg-light-primary text-light-on-primary" : "border-light-outline bg-light-surface"}`}
+                >
+                  {b.switch_staff && <MIcon name="check" size={16} />}
+                </span>
+              </button>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Adds a &ldquo;Switch staff&rdquo; button on the scanner. A personal PIN is required for rewards and corrections that need staff approval.
+              </p>
+            </form>
+          }
+        />
+      </section>
+
+      {insights && (
+        <section id="activity" className="grid grid-cols-1 items-start gap-s-md sm:gap-s-lg lg:grid-cols-12 lg:gap-s-xl">
+          {/* Staff activity */}
+          <article className={`${card} lg:col-span-8`}>
+            <div className="flex flex-wrap items-start justify-between gap-s-md">
+              <div className="flex min-w-[160px] flex-1 basis-0 flex-col gap-s-xs">
+                <h2 className="font-title text-title-lg text-light-on-surface">Staff activity</h2>
+                <p className="hidden font-body text-body-sm text-light-on-surface-variant lg:block">Recorded scans and rewards by team member or counter device.</p>
+              </div>
+              <div className="flex max-w-full flex-col items-end gap-s-xs">
+                <div className="flex flex-wrap items-center justify-end gap-s-sm">
+                  <nav aria-label="Filter activity" className="hidden gap-s-xs rounded-st border border-light-outline-variant bg-light-background p-s-xs sm:inline-flex">
+                    {(["all", "staff", "devices"] as const).map((x) => (
+                      <Link
+                        key={x}
+                        href={filterHref({ show: x })}
+                        aria-current={show === x ? "true" : undefined}
+                        className={`inline-flex min-h-[32px] items-center rounded-st px-s-sm font-label text-label-sm ${show === x ? "border border-light-outline-variant bg-light-surface text-light-primary" : "text-light-on-surface-variant hover:text-light-on-surface"}`}
+                      >
+                        {x === "all" ? "All" : x === "staff" ? "Staff" : "Devices"}
+                      </Link>
+                    ))}
+                  </nav>
+                  <DateRangePicker screen="staff" value={range} today={range.today} fallback="7d" compact />
+                </div>
+              </div>
+            </div>
+
+            {/* Phone: compact list */}
+            <ul className="divide-y divide-light-outline-variant sm:hidden">
+              {visible.length === 0 && <li className="py-s-sm font-body text-body-sm text-light-on-surface-variant">Nothing yet in this period.</li>}
+              {visible.map((r) => (
+                <li key={`p:${r.kind}:${r.id ?? "owner"}`} className="flex flex-col gap-s-xs py-s-sm">
+                  <div className="flex items-center justify-between gap-s-sm">
+                    <span className={`font-body text-body-md ${r.active ? "text-light-on-surface" : "text-light-on-surface-variant"}`}>{r.name}</span>
+                    <span className="font-label text-label-sm tabular-nums text-light-on-surface-variant">
+                      {r.units} {unitWord} · {r.redeemed} reward{r.redeemed === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                  {showAll && <span className="font-body text-body-sm tabular-nums text-light-on-surface-variant">{detailLine(r)}</span>}
+                </li>
+              ))}
+            </ul>
+
+            {/* Tablet & desktop: table */}
+            <div className="hidden overflow-x-auto sm:block">
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-light-outline-variant font-label text-label-sm text-light-on-surface-variant">
+                    <th className="py-s-sm pr-s-md font-normal">Staff / Device</th>
+                    {showAll && <th className="px-s-sm py-s-sm text-right font-normal">Visits</th>}
+                    <th className="px-s-sm py-s-sm text-right font-normal">
+                      {t.Units}
+                      <span className="hidden lg:inline"> added</span>
+                    </th>
+                    {showAll && <th className="px-s-sm py-s-sm text-right font-normal">Extra purchases</th>}
+                    <th className="px-s-sm py-s-sm text-right font-normal">
+                      Rewards<span className="hidden lg:inline"> redeemed</span>
+                    </th>
+                    {showAll && (
+                      <>
+                        <th className="px-s-sm py-s-sm text-right font-normal">Treats sent</th>
+                        <th className="px-s-sm py-s-sm text-right font-normal">Undos</th>
+                        <th className="px-s-sm py-s-sm text-right font-normal">Blocked scans</th>
+                        <th className="px-s-sm py-s-sm text-right font-normal">Reversed by you</th>
+                      </>
+                    )}
+                    <th className="py-s-sm pl-s-sm text-right font-normal">Last activity</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-light-outline-variant font-body text-body-md">
+                  {visible.length === 0 && (
+                    <tr>
+                      <td colSpan={showAll ? 10 : 4} className="py-s-md text-light-on-surface-variant">
+                        Nothing yet in this period.
+                      </td>
+                    </tr>
+                  )}
+                  {visible.map((r) => {
+                    const n = `px-s-sm py-s-md text-right tabular-nums ${r.active ? "" : "text-light-on-surface-variant"}`;
+                    return (
+                      <tr key={`${r.kind}:${r.id ?? "owner"}`}>
+                        <td className={`py-s-md pr-s-md ${r.active ? "font-title text-title-md text-light-on-surface" : "text-light-on-surface-variant"}`}>{r.name}</td>
+                        {showAll && <td className={n}>{r.visits}</td>}
+                        <td className={n}>{r.units}</td>
+                        {showAll && <td className={n}>{r.extras}</td>}
+                        <td className={n}>{r.redeemed}</td>
+                        {showAll && (
+                          <>
+                            <td className={n}>{r.treats_sent}</td>
+                            <td className={n}>{r.undos}</td>
+                            <td className={n}>{r.blocked}</td>
+                            <td className={n}>{r.reversed}</td>
+                          </>
+                        )}
+                        <td className="py-s-md pl-s-sm text-right tabular-nums text-light-on-surface-variant">{r.last_at ? lastText(r.last_at) : "None"}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-s-sm">
+              <p className="font-body text-label-sm tabular-nums text-light-on-surface-variant">
+                {rangeText(range)} · Europe/London. History stays when staff leave or a device is removed.
+              </p>
+              <Link href={colsHref(!showAll)} className="font-label text-label-md text-light-primary hover:underline">
+                {showAll ? "Fewer details" : "More details (undos, blocked scans…)"}
+              </Link>
+            </div>
+          </article>
+
+          {/* Fraud alerts */}
+          <article className={`${card} lg:col-span-4`}>
+            <div className="flex items-center justify-between gap-s-sm">
+              <div className="flex items-center gap-s-xs">
+                <MIcon name="shield" size={20} className="text-warning" />
+                <h2 className="font-title text-title-lg text-light-on-surface">Fraud alerts</h2>
+              </div>
+              {alerts.length > 0 ? (
+                <span className="rounded-full bg-warning-container px-s-sm py-s-xs font-label text-label-sm tabular-nums text-on-warning-container">{alerts.length} to review</span>
+              ) : (
+                <StatusChip tone="good">All clear</StatusChip>
+              )}
+            </div>
+            {alerts.length === 0 && <p className="font-body text-body-sm text-light-on-surface-variant">Nothing unusual right now. We&apos;ll show it here and email you (at most once a day).</p>}
+            {alerts.map((a) => (
+              <div key={a.id} className="flex flex-col gap-s-xs rounded-st-md border border-warning/30 bg-warning-container/40 p-s-md">
+                <div className="flex items-start justify-between gap-s-sm">
+                  <span className="font-title text-title-md text-light-on-surface">{ALERT_LABEL[a.kind] ?? "Check this"}</span>
+                  <span className="shrink-0 font-label text-label-sm text-light-on-surface-variant">{lastText(a.created_at)}</span>
+                </div>
+                <p className="font-body text-body-sm text-light-on-surface-variant">{a.detail}</p>
+                <div className="flex items-center gap-s-sm pt-s-xs">
+                  {a.card_id && (
+                    <Link href={`/portal/customers/${a.card_id}`} className={`${outlineBtn} min-h-[36px] font-label text-label-sm`}>
+                      Review activity
+                    </Link>
+                  )}
+                  <form action={dismissAlertAction.bind(null, a.id)}>
+                    <button className={`min-h-[36px] rounded-st px-s-sm font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface ${focus}`}>Looks fine</button>
+                  </form>
+                </div>
+              </div>
+            ))}
+            <details className="group border-t border-light-outline-variant pt-s-sm">
+              <summary className="flex min-h-[36px] cursor-pointer list-none items-center justify-between font-label text-label-md text-light-on-surface-variant hover:text-light-on-surface [&::-webkit-details-marker]:hidden">
+                <span className="flex items-center gap-s-xs">
+                  <MIcon name="history" size={16} />
+                  History in this period
+                </span>
+                <MIcon name="expand_more" size={18} className="transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="flex flex-col gap-s-md pt-s-sm font-body text-body-sm text-light-on-surface">
+                <div>
+                  <p className="font-label text-label-md">Fraud alert history</p>
+                  {history.length === 0 ? (
+                    <p className="text-light-on-surface-variant">No alerts in this period.</p>
+                  ) : (
+                    <>
+                      <ul className="flex flex-col gap-s-xs pt-s-xs">
+                        {history.slice(0, 25).map((a) => (
+                          <li key={a.id}>
+                            <span className="text-light-on-surface-variant">{ukDate(new Date(a.created_at).toLocaleDateString("en-CA", { timeZone: "Europe/London" }))}</span> ·{" "}
+                            <span className="font-label">{ALERT_LABEL[a.kind] ?? "Check this"}</span>: {a.detail}
+                            {a.dismissed_at ? <span className="text-light-on-surface-variant"> · marked fine</span> : ""}
+                          </li>
+                        ))}
+                      </ul>
+                      <Pager page={alertPage} more={history.length > 25} sp={sp} path="/portal/staff" />
+                    </>
+                  )}
+                </div>
+                <div>
+                  <p className="font-label text-label-md">Undos and reversals</p>
+                  {reversals.length === 0 ? (
+                    <p className="text-light-on-surface-variant">None in this period. To reverse a wrong visit, open the customer and tap Reverse.</p>
+                  ) : (
+                    <ul className="flex flex-col gap-s-xs pt-s-xs">
+                      {reversals.map((u) => (
+                        <li key={u.id}>
+                          <Link href={`/portal/customers/${u.card_id}`} className="text-light-primary underline underline-offset-4">
+                            {u.first_name}
+                          </Link>{" "}
+                          · {u.kind === "redeem" ? "reward" : "visit"} {u.by_owner ? `reversed by you${u.reason ? `: ${u.reason}` : ""}` : `undone by ${u.who ?? "you on the till"}`} ·{" "}
+                          {when(u.created_at)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </details>
+          </article>
         </section>
       )}
     </div>
