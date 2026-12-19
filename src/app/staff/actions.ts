@@ -139,12 +139,13 @@ export async function staffLogout() {
   redirect("/staff");
 }
 
-export async function scanAction(raw: string): Promise<ScanReply> {
+/** typed = the card code was typed in by hand: like a phone lookup, nothing is added until staff confirm. */
+export async function scanAction(raw: string, typed = false): Promise<ScanReply> {
   await learnAppUrl();
   const w = await who();
   if (!w) return { ok: false, error: "signed_out" };
   const b = (await getBusiness(w.businessId))!;
-  if (b.approval_mode === "staff") {
+  if (b.approval_mode === "staff" || typed) {
     return withDevice(w.deviceId, async () => {
       const r = await checkScan(b, raw, w.staffId);
       if (!r.ok) return toView(r, b);

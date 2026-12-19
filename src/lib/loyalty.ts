@@ -86,8 +86,16 @@ export type StampCheck = { ok: true } | { ok: false; reason: "daily_max" } | { o
  * - Wait between scans, so one purchase can't be scanned twice. Skipped when staff
  *   add extra stamps for the same purchase (e.g. coffees for friends); those still count toward the cap.
  */
+/** A second scan of the same card this soon is treated as a duplicate. */
+export const DUPLICATE_SCAN_MINUTES = 1;
+
 export function checkStamp(stampsToday: number, minutesSinceLast: number | null, r: Rules, opts: { sameVisit?: boolean } = {}): StampCheck {
   if (r.max_stamps_per_day > 0 && stampsToday >= r.max_stamps_per_day) return { ok: false, reason: "daily_max" };
+  // Accidental double scan (or a double tap) of the same card: never a second stamp within a minute, whatever the
+  // owner's limits. More than one purchase goes through "Add another stamp" (sameVisit), which this doesn't block.
+  if (!opts.sameVisit && minutesSinceLast != null && minutesSinceLast < DUPLICATE_SCAN_MINUTES) {
+    return { ok: false, reason: "too_soon", minutesLeft: 1 };
+  }
   if (!opts.sameVisit && r.stamp_gap_minutes > 0 && minutesSinceLast != null && minutesSinceLast < r.stamp_gap_minutes) {
     return { ok: false, reason: "too_soon", minutesLeft: Math.max(1, Math.ceil(r.stamp_gap_minutes - minutesSinceLast)) };
   }

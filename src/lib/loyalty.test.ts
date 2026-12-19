@@ -75,10 +75,17 @@ describe("daily limit", () => {
   });
   it("no limit", () => {
     const free = { ...stamps10, max_stamps_per_day: 0, stamp_gap_minutes: 0 };
-    expect(checkStamp(50, 0, free)).toEqual({ ok: true });
+    expect(checkStamp(50, 2, free)).toEqual({ ok: true });
+    expect(checkStamp(50, null, free)).toEqual({ ok: true });
     expect(frequencyOf(free)).toBe("unlimited");
     expect(frequencyOf(stamps10)).toBe("daily");
     expect(frequencyOf({ max_stamps_per_day: 3, stamp_gap_minutes: 30 })).toBe("purchase");
+  });
+  it("a duplicate scan within a minute never adds a second stamp, even with no limit", () => {
+    const free = { ...stamps10, max_stamps_per_day: 0, stamp_gap_minutes: 0 };
+    expect(checkStamp(1, 0.2, free)).toEqual({ ok: false, reason: "too_soon", minutesLeft: 1 });
+    expect(checkStamp(1, 0.2, free, { sameVisit: true })).toEqual({ ok: true });
+    expect(checkStamp(1, 1.5, free)).toEqual({ ok: true });
   });
   it("uses UK time for the day boundary", () => {
     // 23:30 UTC on 30 June is 00:30 BST on 1 July

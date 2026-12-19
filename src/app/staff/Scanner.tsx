@@ -49,7 +49,7 @@ function errorText(r: Extract<ScanView, { ok: false }>, fallbackMax: number, t: 
   const maxPerDay = r.maxPerDay ?? fallbackMax;
   switch (r.error) {
     case "not_found":
-      return { title: "Card not found", body: "This isn't one of your shop's cards." };
+      return { title: "Card not found", body: "This card isn't from this business." };
     case "expired_code":
       return { title: "Code expired", body: "Ask them to open their card again. Screenshots don't work." };
     case "already_today":
@@ -57,9 +57,9 @@ function errorText(r: Extract<ScanView, { ok: false }>, fallbackMax: number, t: 
         ? { title: "Already scanned today", body: t.mode === "stamps" ? "One stamp per day." : "Points once per day." }
         : { title: "Daily limit reached", body: `Up to ${maxPerDay} visits a day.` };
     case "too_soon":
-      return { title: "Scanned a moment ago", body: `Next scan in ${r.minutesLeft ?? 1} min. Bought more? Tap ${t.extra}.` };
+      return { title: "Scanned a moment ago", body: `Next scan in ${r.minutesLeft ?? 1} min. Bought more? Tap "${t.extra}".` };
     case "no_recent_visit":
-      return { title: "Scan their card first", body: `${t.extra} only works straight after a scan.` };
+      return { title: "Scan their card first", body: `"${t.extra}" only works straight after a scan.` };
     default:
       return { title: "Signed out", body: "Open your staff link and enter your PIN." };
   }
@@ -89,7 +89,9 @@ export function Scanner(p: Props) {
   const [lookupMsg, setLookupMsg] = useState<string | null>(null);
   const [matches, setMatches] = useState<LookupMatch[] | null>(null);
   const [live, setLive] = useState(false);
-  const [viaLookup, setViaLookup] = useState(false);
+  /** How a card was found without a scan ("Found by mobile number" / "Card code typed in"); such finds always need Confirm. */
+  const [via, setVia] = useState<string | null>(null);
+  const [saveReward, setSaveReward] = useState(false);
   const [camError, setCamError] = useState(false);
   const [pending, start] = useTransition();
   const [confirm, setConfirm] = useState<ConfirmView | null>(null);
@@ -119,13 +121,13 @@ export function Scanner(p: Props) {
       setAdded(r.ok ? 1 : 0);
   }, []);
 
-  const handle = useCallback((raw: string) => {
+  const handle = useCallback((raw: string, typed = false) => {
     if (busy.current) return;
     busy.current = true;
     scanner.current?.stop();
     if (navigator.vibrate) navigator.vibrate(60);
     start(async () => {
-      const r = await scanAction(raw);
+      const r = await scanAction(raw, typed);
       if (r.ok === null) {
         // Staff approval: check the purchase first.
         setResult(null);
@@ -176,7 +178,8 @@ export function Scanner(p: Props) {
     setSheet(null);
     setPinAsk(null);
     setMatches(null);
-    setViaLookup(false);
+    setVia(null);
+    setSaveReward(false);
     busy.current = false;
     scanner.current?.start().catch(() => setCamError(true));
   }, []);
@@ -297,7 +300,7 @@ export function Scanner(p: Props) {
     busy.current = true;
     scanner.current?.stop();
     setMatches(null);
-    setViaLookup(true);
+    setVia("Found by mobile number");
     if (r.ok === null) {
       setResult(null);
       setConfirm(r);
@@ -316,7 +319,8 @@ export function Scanner(p: Props) {
     if (/^[+\d\s()-]{10,}$/.test(v) && /\d{10}/.test(v.replace(/\D/g, ""))) doLookup(v);
     else {
       setCode("");
-      handle(v);
+      setVia("Card code typed in");
+      handle(v, true);
     }
   };
 
@@ -324,7 +328,7 @@ export function Scanner(p: Props) {
   const err = result && !result.ok ? errorText(result, p.maxPerDay, t) : null;
   const canExtra = card && (result?.ok || (result?.ok === false && result.error === "too_soon"));
   const unitWord = t.mode === "stamps" ? (t.perVisit === 1 ? "stamp" : "stamps") : "points";
-  const meta = `${p.context} · ${viaLookup ? "Found by mobile number" : confirm || p.approval === "staff" ? "Staff approval" : "Automatic"}`;
+  const meta = `${p.context} · ${via ? via : confirm || p.approval === "staff" ? "Staff approval" : "Automatic"}`;
   const tone = confirm ? "border-light-primary" : err ? (isLimit(result) ? "border-warning/50" : "border-light-error/40") : "border-success/40";
 
   return (
@@ -486,7 +490,7 @@ export function Scanner(p: Props) {
           )}
 
           {/* Rewards and treats ready to hand over: one tap, no PIN (PINs are only for corrections and discretionary actions) */}
-          {card && !confirm && !sheet && !pinAsk && (card.rewards > 0 || card.treats.length > 0) && (
+          {card && !confirm && !sheet && !pinAsk && !saveReward && (card.rewards > 0 || card.treats.length > 0) && (
             <div className="flex flex-col gap-s-sm rounded-st border border-light-primary bg-light-primary-container/50 p-s-md">
               <div className="flex items-center gap-s-sm">
                 <MIcon name="redeem" size={22} className="text-light-primary" />
@@ -504,6 +508,9 @@ export function Scanner(p: Props) {
                   Give treat: {tr.title}
                 </button>
               ))}
+              <button onClick={() => setSaveReward(true)} className="min-h-[40px] font-label text-label-md text-light-on-surface-variant hover:text-light-on-surface">
+                Save for next visit
+              </button>
             </div>
           )}
 
@@ -544,7 +551,8 @@ export function Scanner(p: Props) {
                 <div className="flex flex-wrap gap-s-sm">
                   {canExtra && (
                     <button onClick={doExtra} disabled={pending} className={`${SECONDARY} min-h-[48px] flex-1 basis-[45%] whitespace-nowrap`}>
-                      {t.extra} <span className="font-normal text-light-on-surface-variant">bought more</span>
+                      <MIcon name="add" size={20} />
+                      {t.extra}
                     </button>
                   )}
                   {card && p.treats.canSend && (

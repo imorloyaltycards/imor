@@ -25,8 +25,8 @@ export function termsFor(r: Rules) {
     /** Big till confirmation after n visits: "Stamp added" / "2 stamps added" / "20 points added" */
     added: (visits: number) =>
       points ? `${visits * ppv} points added` : visits * spv > 1 ? `${visits * spv} stamps added` : "Stamp added",
-    /** Till button for a second purchase: "+1 stamp" / "+10 points" */
-    extra: points ? `+${ppv} points` : spv > 1 ? `+${spv} stamps` : "+1 stamp",
+    /** Till button for another purchase on the same visit: "Add another stamp" / "Add another 10 points" */
+    extra: points ? `Add another ${ppv} points` : spv > 1 ? `Add another ${spv} stamps` : "Add another stamp",
     /** "5 stamps" / "50 points" for an amount of visits */
     amount: (visits: number) => (points ? plural(visits * ppv, "point", "points") : plural(visits * spv, "stamp", "stamps")),
     /** "a stamp" / "points" in sentences like "When do customers get a stamp?" */
