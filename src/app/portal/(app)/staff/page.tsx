@@ -215,11 +215,12 @@ export default async function StaffPage({
                   <MIcon name="badge" size={22} className="hidden text-light-primary lg:block" />
                   <h2 className="font-title text-title-lg text-light-on-surface">Staff</h2>
                 </div>
-                <p className="font-body text-body-md text-light-on-surface-variant max-lg:text-body-sm">Each staff member has their own PIN.</p>
+                <p className="hidden font-body text-body-md text-light-on-surface-variant lg:block">Each staff member has their own PIN.</p>
               </div>
               {/* the button sits here visually; its form opens below the header */}
-              <span className="min-h-[40px] w-[150px] shrink-0 sm:w-[160px]" aria-hidden />
+              <span className="min-h-[40px] w-[150px] shrink-0 lg:w-[170px]" aria-hidden />
             </div>
+            <p className="-mt-s-sm font-body text-body-sm text-light-on-surface-variant lg:hidden">Each staff member has their own PIN.</p>
             <details className="group/add">
               <summary
                 className={`absolute right-s-lg top-s-lg inline-flex min-h-[40px] cursor-pointer list-none items-center gap-s-xs rounded-st bg-light-primary px-s-md font-label text-label-md text-light-on-primary hover:bg-light-primary-hover sm:right-s-xl sm:top-s-xl [&::-webkit-details-marker]:hidden ${focus}`}
@@ -330,8 +331,8 @@ export default async function StaffPage({
                 {sp.e === "pin4" && <p className="pt-s-xs font-body text-body-sm text-light-error">PIN must be 4 numbers.</p>}
               </details>
             )}
-            <div className="flex flex-wrap items-center gap-s-sm border-t border-light-outline-variant pt-s-md">
-              <span className="font-label text-label-md text-light-on-surface-variant">Staff sign-in:</span>
+            <div className="grid grid-cols-2 gap-s-sm border-t border-light-outline-variant pt-s-md lg:flex lg:flex-wrap lg:items-center">
+              <span className="hidden font-label text-label-md text-light-on-surface-variant lg:inline">Staff sign-in:</span>
               <a href={`/staff/${b.slug}`} target="_blank" rel="noreferrer" className={outlineBtn}>
                 <MIcon name="open_in_new" size={16} />
                 Open scanner
@@ -368,7 +369,7 @@ export default async function StaffPage({
           {/* Staff activity */}
           <article className={`${card} lg:col-span-8`}>
             <div className="flex flex-wrap items-start justify-between gap-s-md">
-              <div className="flex min-w-[160px] flex-1 basis-0 flex-col gap-s-xs">
+              <div className="flex min-w-[120px] flex-1 basis-0 flex-col gap-s-xs">
                 <h2 className="font-title text-title-lg text-light-on-surface">Staff activity</h2>
                 <p className="hidden font-body text-body-sm text-light-on-surface-variant lg:block">Recorded scans and rewards by team member or counter device.</p>
               </div>
@@ -386,7 +387,7 @@ export default async function StaffPage({
                       </Link>
                     ))}
                   </nav>
-                  <DateRangePicker screen="staff" value={range} today={range.today} fallback="7d" compact />
+                  <DateRangePicker screen="staff" value={range} today={range.today} fallback="7d" compact showDates={false} />
                 </div>
               </div>
             </div>

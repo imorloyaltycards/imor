@@ -17,6 +17,7 @@ export function DateRangePicker({
   fallback = "30d",
   label = "Reporting period",
   compact = false,
+  showDates = true,
 }: {
   /** Remembers the owner's last choice for this screen */
   screen: string;
@@ -26,6 +27,8 @@ export function DateRangePicker({
   label?: string;
   /** Phones: just the dropdown (the page shows the dates itself). */
   compact?: boolean;
+  /** false when the page already shows the dates elsewhere */
+  showDates?: boolean;
 }) {
   const [loading, startLoading] = useTransition();
   const router = useRouter();
@@ -107,7 +110,7 @@ export function DateRangePicker({
             Reset
           </button>
         </form>
-      ) : (
+      ) : !showDates ? null : (
         <span className={`font-label text-label-sm tabular-nums text-light-on-surface-variant ${compact ? "hidden basis-full text-right sm:inline" : ""}`}>{rangeText(value)}</span>
       )}
       {loading && (

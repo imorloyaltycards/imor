@@ -199,8 +199,10 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /** At most three. Nothing is ever sent from here: each one opens a screen where the owner decides. */
 export async function opportunities(b: Business): Promise<Opportunity[]> {
   const missDays = missDaysOf(b);
-  const r = await one<{ bring_back: number; nearly: number; regulars: number }>(
+  const r = await one<{ due: number; bring_back: number; nearly: number; regulars: number }>(
     `select
+       (select count(*)::int from cards c
+         where c.business_id = $1 and c.total_visits >= $2 and c.last_visit_at < now() - make_interval(days => $3)) as due,
        (select count(*)::int from cards c
          where c.business_id = $1 and c.total_visits >= $2 and c.last_visit_at < now() - make_interval(days => $3)
            and not c.messages_opt_out and (c.wallet is not null or c.email_verified)
@@ -210,15 +212,19 @@ export async function opportunities(b: Business): Promise<Opportunity[]> {
     [b.id, REGULAR_MIN_VISITS, missDays, MESSAGE_GAP_DAYS],
   );
   const out: Opportunity[] = [];
-  if (r!.bring_back > 0)
+  // Same count as the "Due a reminder" figure, so the two always agree; the note says how many can get a message now.
+  if (r!.due > 0)
     out.push({
       id: "bring-back",
       icon: "💌",
-      title: `${plural(r!.bring_back, "regular hasn't", "regulars haven't")} been in for ${missDays}+ days`,
-      why: `They've visited at least ${REGULAR_MIN_VISITS} times and haven't had a message from you in the last ${MESSAGE_GAP_DAYS} days.`,
-      cta: "Say we miss you",
+      title: `${plural(r!.due, "regular hasn't", "regulars haven't")} been in for ${missDays}+ days`,
+      why:
+        r!.bring_back === r!.due
+          ? `They've visited at least ${REGULAR_MIN_VISITS} times. Review them and choose whether to send a We miss you message.`
+          : `${r!.bring_back} of them can get a message now. The others have no Wallet card or verified email, opted out, or had a message in the last ${MESSAGE_GAP_DAYS} days.`,
+      cta: "Review customers",
       href: "/portal/winback",
-      count: r!.bring_back,
+      count: r!.due,
     });
   if (r!.nearly > 0)
     out.push({
