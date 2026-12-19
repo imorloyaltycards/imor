@@ -147,7 +147,7 @@ export async function restoreBackup(sql: Sql, backup: BackupFile, target: string
   ident(target);
   if (target === "public" || target === backup.schema) {
     // Only into an empty schema (e.g. a brand-new database after a disaster).
-    const existing = await tablesOf(sql, target);
+    const existing = (await tablesOf(sql, target)).filter((t) => t !== "imor_migrations");
     for (const t of existing) {
       const [{ n }] = await sql.unsafe<{ n: number }[]>(`select count(*)::int n from ${ident(target)}.${ident(t)}`);
       if (n > 0) throw new Error(`Refusing to restore: ${target}.${t} already has data`);
@@ -329,4 +329,22 @@ export async function snapshotBeforeMigration(tx: Sql, schema: string): Promise<
   );
   for (const o of old) await tx.unsafe(`drop schema ${ident(o.s)} cascade`);
   return snap;
+}
+
+/**
+ * Moving to a new, empty database (e.g. giving the preview its own Supabase project): set
+ * RESTORE_IF_EMPTY_FROM=<prefix> (e.g. "preview") for the first start. If every iMor table is empty,
+ * the newest backup under that prefix is restored. If there is any data at all, nothing happens.
+ */
+export async function restoreIfEmpty(sql: Sql, schema: string, prefix: string) {
+  const names = (await tablesOf(sql, schema)).filter((t) => t !== "imor_migrations");
+  for (const t of names) {
+    const [{ n }] = await sql.unsafe<{ n: number }[]>(`select count(*)::int n from ${ident(schema)}.${ident(t)}`);
+    if (n > 0) return { restored: false, reason: "database already has data" };
+  }
+  const latest = (await listBackups(prefix)).at(-1);
+  if (!latest) return { restored: false, reason: `no backups under ${prefix}/` };
+  const report = await restoreBackup(sql, decodeBackup(await readBackup(latest.name)), schema);
+  console.log(`[db] restored ${latest.name} into empty ${schema}: ${report.ok ? "all tables match" : "MISMATCH"}`);
+  return { restored: true, file: latest.name, ok: report.ok };
 }

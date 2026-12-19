@@ -384,4 +384,12 @@ create table if not exists backup_runs (
   created_at timestamptz not null default now()
 );
 create index if not exists backup_runs_created_idx on backup_runs(created_at desc);
+-- One scheduler job (every 15 min) runs everything; this stops a daily/monthly task running twice.
+create table if not exists cron_runs (
+  job     text not null,
+  period  text not null,               -- 2026-12-19 (daily) or 2026-12 (monthly)
+  ran_at  timestamptz not null default now(),
+  result  jsonb,
+  primary key (job, period)
+);
 `;

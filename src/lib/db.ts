@@ -69,6 +69,11 @@ async function migrate(sql: Sql, schema: string) {
     await tx.unsafe(`insert into ${schema}.imor_migrations (hash, snapshot) values ($1, $2)`, [hash, snapshot]);
     console.log(`[db] ${schema}: structure updated (${hash})${snapshot ? `, snapshot ${snapshot}` : ""}`);
   });
+  const from = process.env.RESTORE_IF_EMPTY_FROM?.trim();
+  if (from) {
+    const { restoreIfEmpty } = await import("./backup");
+    await restoreIfEmpty(sql, schema, from).catch((e) => console.error("[db] restore into empty database failed", e));
+  }
 }
 
 async function makeNodeDriver(): Promise<Driver> {
