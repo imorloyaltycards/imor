@@ -1,5 +1,6 @@
 import "server-only";
 import { q, rawConnection } from "./db";
+import { isolatedDatabase } from "./isolated-db";
 import { decodeBackup, encodeBackup, listBackups, makeBackup, pruneBackups, readBackup, restoreBackup, storeBackup } from "./backup";
 
 /** Backup and restore-test jobs, shared by the scheduled endpoints and the admin page. Every run is recorded. */
@@ -30,6 +31,19 @@ export async function checkBackupsFresh() {
   return { ok: true, stale: true, last, alerted: true };
 }
 
+/**
+ * Independent missing-backup monitor (e.g. a free healthchecks.io check, HEARTBEAT_URL). We ping it after each
+ * successful backup; if the pings stop for any reason (app down, scheduler stopped, backups failing) the monitor
+ * itself emails us. "/fail" tells it straight away that a run failed.
+ */
+async function heartbeat(ok: boolean, note: string) {
+  const url = process.env.HEARTBEAT_URL?.trim();
+  if (!url) return;
+  await fetch(ok ? url : `${url.replace(/\/$/, "")}/fail`, { method: "POST", body: note.slice(0, 500), signal: AbortSignal.timeout(10_000) }).catch(
+    (e) => console.error("[backup] heartbeat failed", e),
+  );
+}
+
 const prefixFor = (schema: string) => process.env.BACKUP_PREFIX?.trim() || (schema === "public" ? "live" : schema);
 
 async function record(kind: string, ok: boolean, file: string | null, detail: object, by: string) {
@@ -53,38 +67,53 @@ export async function runBackup(by: string) {
     const tables = Object.fromEntries(backup.tables.map((t) => [t.name, t.count]));
     await record("backup", true, stored.name, { bytes: stored.size, tables, pruned }, by);
     console.log(`[backup] ${stored.name} ${stored.size} bytes, pruned ${pruned}`);
+    await heartbeat(true, `${stored.name} ${stored.size} bytes`);
     return { ok: true, file: stored.name, bytes: stored.size, tables, pruned };
   } catch (e) {
     const error = String((e as Error).message).slice(0, 300);
     console.error("[backup] failed", e);
     await record("backup", false, null, { error }, by);
     await backupAlert("Backup failed", error);
+    await heartbeat(false, error);
     return { ok: false, error };
   } finally {
     await conn.sql.end({ timeout: 5 });
   }
 }
 
+/**
+ * Restore the newest backup into a brand-new database that exists only in this server's memory, then check every
+ * table's row count and checksum. The test database has no connection to the live database, so a restore test
+ * cannot read or change live customer tables. It is thrown away afterwards.
+ */
 export async function runRestoreTest(by: string) {
   const conn = await rawConnection();
   if (!conn) return { ok: false, error: "No database configured" };
-  const target = "restore_test";
+  const prefix = prefixFor(conn.schema);
+  await conn.sql.end({ timeout: 5 }); // only needed to know which backups belong to this site
+  let scratch: Awaited<ReturnType<typeof isolatedDatabase>> | null = null;
   try {
-    const latest = (await listBackups(prefixFor(conn.schema))).at(-1);
+    const latest = (await listBackups(prefix)).at(-1);
     if (!latest) {
       await record("restore_test", false, null, { error: "No backups to test" }, by);
       await backupAlert("Restore test could not run", "There are no backups to test.");
       return { ok: false, error: "No backups yet" };
     }
     const backup = decodeBackup(await readBackup(latest.name));
-    await conn.sql.unsafe(`drop schema if exists ${target} cascade`);
+    scratch = await isolatedDatabase(backup.timezone ?? "UTC");
     const t0 = Date.now();
-    const report = await restoreBackup(conn.sql, backup, target);
+    const report = await restoreBackup(scratch.sql, backup, "restore_test");
     const ms = Date.now() - t0;
     const mismatched = report.tables.filter((t) => !t.match);
-    await record("restore_test", report.ok, latest.name, { ms, tables: report.tables.length, rows: report.tables.reduce((n, t) => n + t.restored, 0), mismatched }, by);
+    await record(
+      "restore_test",
+      report.ok,
+      latest.name,
+      { ms, where: "isolated in-memory database", tables: report.tables.length, rows: report.tables.reduce((n, t) => n + t.restored, 0), mismatched },
+      by,
+    );
     if (!report.ok) await backupAlert("Restore test found differences", `Tables: ${mismatched.map((t) => t.name).join(", ")} (backup ${latest.name})`);
-    return { ...report, file: latest.name, backup_created: backup.created_at, ms };
+    return { ...report, file: latest.name, backup_created: backup.created_at, ms, isolated: true };
   } catch (e) {
     const error = String((e as Error).message).slice(0, 300);
     console.error("[restore-test] failed", e);
@@ -92,8 +121,7 @@ export async function runRestoreTest(by: string) {
     await backupAlert("Restore test failed", error);
     return { ok: false, error };
   } finally {
-    await conn.sql.unsafe(`drop schema if exists ${target} cascade`).catch(() => {});
-    await conn.sql.end({ timeout: 5 });
+    await scratch?.close().catch(() => {});
   }
 }
 

@@ -9,7 +9,8 @@ import { SCHEMA } from "./schema";
  * Supabase's free plan has no automatic backups, so iMor makes its own:
  *  - A logical backup of every iMor table (rows as JSON, gzipped) with a row count and checksum per table.
  *    Stored off-site in a private Google Cloud Storage bucket in London (BACKUP_BUCKET), or in a local
- *    folder during development (BACKUP_DIR). Old backups are deleted after BACKUP_KEEP_DAYS (default 30).
+ *    folder during development (BACKUP_DIR). In the bucket a lifecycle rule deletes files after 31 days (the app cannot
+ *    delete or overwrite backups); locally the app deletes files older than BACKUP_KEEP_DAYS (default 30).
  *  - Restores only ever write into a scratch schema (restore_*) or into an EMPTY app schema.
  *    They never overwrite live data.
  *
@@ -33,6 +34,8 @@ export type BackupFile = {
   created_at: string;
   schema: string;
   schema_hash: string;
+  /** Session time zone when the backup was made (dates inside the checksums are written in it). */
+  timezone?: string;
   tables: TableInfo[];
   fks: ForeignKey[];
   rows: Record<string, unknown[]>;
@@ -99,6 +102,7 @@ export async function makeBackup(sql: Sql, schema: string): Promise<BackupFile> 
       created_at: new Date().toISOString(),
       schema,
       schema_hash: schemaHash(),
+      timezone: (await tx.unsafe<{ tz: string }[]>("select current_setting('TimeZone') as tz"))[0]?.tz ?? "UTC",
       tables,
       fks: await foreignKeys(tx, schema),
       rows,
@@ -288,8 +292,12 @@ export async function readBackup(name: string): Promise<Buffer> {
   return readFile(join(localDir(), name));
 }
 
-/** Delete backups older than BACKUP_KEEP_DAYS, always keeping the newest 7. */
+/**
+ * Delete backups older than BACKUP_KEEP_DAYS, always keeping the newest 7. Local folder only: in a Cloud Storage
+ * bucket the bucket's own lifecycle rule deletes old files, so the app needs no permission to delete backups.
+ */
 export async function pruneBackups(prefix: string) {
+  if (process.env.BACKUP_BUCKET?.trim()) return 0;
   const all = await listBackups(prefix);
   const cutoff = Date.now() - keepDays() * 86_400_000;
   const old = all.slice(0, Math.max(0, all.length - 7)).filter((b) => new Date(b.created).getTime() < cutoff);
