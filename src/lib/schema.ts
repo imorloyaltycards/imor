@@ -372,4 +372,16 @@ alter table campaign_recipients add column if not exists emailed boolean not nul
 alter table campaign_recipients add column if not exists email_note text;               -- why no email: daily_limit | failed
 alter table cards add column if not exists message_quiet boolean not null default false; -- latest note updates the pass without a lock-screen alert
 create table if not exists email_quota (day date primary key, n int not null default 0);  -- marketing emails per UTC day (Resend free plan)
+
+-- A0 Safety (19 Dec 2026): every backup and restore test, for the admin page.
+create table if not exists backup_runs (
+  id         uuid primary key default gen_random_uuid(),
+  kind       text not null,             -- backup | restore_test
+  ok         boolean not null,
+  file       text,
+  detail     jsonb not null default '{}'::jsonb,
+  started_by text,                       -- schedule | admin email
+  created_at timestamptz not null default now()
+);
+create index if not exists backup_runs_created_idx on backup_runs(created_at desc);
 `;

@@ -16,6 +16,7 @@ import { getOwner, isAdminEmail } from "@/lib/session";
 import { ActionForm } from "@/components/ActionForm";
 import { sendEmail } from "@/lib/email";
 import { effectiveStatus, slugify, type Business } from "@/lib/store";
+import { recentRuns, runBackup, runRestoreTest } from "@/lib/backup-jobs";
 
 export const metadata = { title: "Super-admin", robots: { index: false } };
 
@@ -140,6 +141,31 @@ async function testEmail(
   }
 }
 
+async function backupNow(): Promise<{ error?: string; ok?: string }> {
+  "use server";
+  const admin = await requireAdmin();
+  const r = await runBackup(admin.email);
+  revalidatePath("/admin");
+  return r.ok ? { ok: `Backup saved: ${r.file} (${Math.round((r.bytes ?? 0) / 1024)} KB).` } : { error: `Backup failed: ${r.error}` };
+}
+
+async function restoreTestNow(): Promise<{ error?: string; ok?: string }> {
+  "use server";
+  const admin = await requireAdmin();
+  const r = await runRestoreTest(admin.email);
+  revalidatePath("/admin");
+  if ("tables" in r && r.tables) {
+    const bad = r.tables.filter((t) => !t.match);
+    return r.ok
+      ? { ok: `Restore test passed: all ${r.tables.length} tables match the backup (${r.ms} ms).` }
+      : { error: `Restore test found differences in: ${bad.map((t) => t.name).join(", ")}` };
+  }
+  return { error: `Restore test failed: ${"error" in r ? r.error : "unknown"}` };
+}
+
+const backupWhere = () =>
+  process.env.BACKUP_BUCKET ? `Google Cloud Storage bucket ${process.env.BACKUP_BUCKET}` : "this server's disk only (no BACKUP_BUCKET set: not off-site)";
+
 export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const admin = await requireAdmin();
   const range = await rangeFor("admin", await searchParams, { fallback: "30d" });
@@ -202,6 +228,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
 
   for (const s of shops)
     if (typeof s.history === "string") s.history = JSON.parse(s.history);
+  const runs = await recentRuns();
 
   return (
     <main className="mx-auto w-full max-w-6xl px-5 py-8">
@@ -290,6 +317,46 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
         </label>
         <button className="btn-primary py-3">Save</button>
       </form>
+
+      <div className="panel mt-6">
+        <h2 className="font-semibold">Backups</h2>
+        <p className="mb-3 text-sm text-ink-soft">
+          Kept in {backupWhere()}. Daily by schedule, plus a copy inside the database before every structure change.
+          A restore test puts the newest backup into a scratch area, checks every table, then removes it.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <ActionForm action={backupNow} submit="Back up now" className="flex flex-col gap-2" submitClass="btn-primary py-3">
+            <span className="sr-only">Back up now</span>
+          </ActionForm>
+          <ActionForm action={restoreTestNow} submit="Run restore test" className="flex flex-col gap-2" submitClass="btn-ghost py-3">
+            <span className="sr-only">Run restore test</span>
+          </ActionForm>
+        </div>
+        {runs.length > 0 && (
+          <ul className="mt-3 divide-y divide-line rounded-2xl border border-line text-sm">
+            {runs.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2">
+                <span className={r.ok ? "font-semibold text-good" : "font-semibold text-bad"}>{r.ok ? "✓" : "✗"}</span>
+                <span className="font-medium">{r.kind === "backup" ? "Backup" : "Restore test"}</span>
+                <span className="text-ink-soft">
+                  {new Date(r.created_at).toLocaleString("en-GB", { timeZone: "Europe/London", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                  {" · "}
+                  {r.started_by}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-ink-soft">
+                  {r.kind === "backup"
+                    ? r.ok
+                      ? `${Math.round(Number(r.detail.bytes ?? 0) / 1024)} KB`
+                      : String(r.detail.error ?? "")
+                    : r.ok
+                      ? `${r.detail.tables} tables, ${r.detail.rows} rows match`
+                      : String(r.detail.error ?? "differences found")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       <div className="panel mt-6">
         <h2 className="font-semibold">Test email</h2>
