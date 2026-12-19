@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { MIcon } from "@/components/MIcon";
 import { HeroRotator } from "@/components/home/HeroRotator";
-import { BusinessPicker } from "@/components/home/BusinessPicker";
+import { BusinessPicker, CompactBusinessPicker } from "@/components/home/BusinessPicker";
 import { MobileMenu } from "@/components/home/MobileMenu";
 import { PLANS, PRICING } from "@/lib/pricing";
 
@@ -401,14 +401,7 @@ export default function Home() {
                       <div className="flex flex-col gap-s-xs">
                         <Link href={SIGN_UP} className={`${prem ? btnSecondary : btnPrimary} w-full px-s-lg py-s-sm`}>
                           <span className="font-label text-label-lg">
-                            {prem ? (
-                              <>
-                                <span className="md:hidden">Start your free trial</span>
-                                <span className="hidden md:inline">Compare plans</span>
-                              </>
-                            ) : (
-                              "Start your free trial"
-                            )}
+                            Start your free trial
                           </span>
                         </Link>
                         <p className="text-center font-body text-label-sm text-light-on-surface-variant">No long-term commitment. Cancel anytime.</p>
@@ -456,29 +449,13 @@ export default function Home() {
 
 /** Phone: photo + 6 chips (barber selected). Tablet: 8 chips, no photo. Same choices as the desktop picker. */
 function CompactBusinesses() {
-  const phone = ["Café", "Barber", "Nail bar", "Restaurant", "Car wash", "Dry cleaner"];
-  const tablet = ["Café", "Car wash", "Nail bar", "Dry cleaner", "Restaurant", "Barber", "Beauty", "Retail"];
-  const chip = (on: boolean) =>
-    `rounded-st border px-s-md py-s-sm text-center font-label text-label-md ${on ? "border-light-primary bg-light-surface-container text-light-on-primary-container" : "border-light-outline-variant bg-light-surface text-light-on-surface"}`;
   return (
     <div className="flex flex-col gap-s-md md:gap-s-sm">
       <h2 className="font-headline text-headline-sm text-light-on-surface md:text-headline-md">
         <span className="md:hidden">Made for UK businesses</span>
         <span className="hidden md:inline">Built for UK high-street businesses</span>
       </h2>
-      <div className="relative aspect-[16/10] overflow-hidden rounded-st-md border border-light-outline-variant bg-light-surface md:hidden">
-        <Image src="/brand/stitch/barber.jpg" alt="Independent UK barber shop owner" fill sizes="100vw" className="object-cover" />
-      </div>
-      <div className="grid grid-cols-2 gap-s-sm md:hidden">
-        {phone.map((x) => (
-          <span key={x} className={chip(x === "Barber")}>{x}</span>
-        ))}
-      </div>
-      <div className="hidden grid-cols-4 gap-s-sm md:grid">
-        {tablet.map((x) => (
-          <span key={x} className={chip(x === "Café")}>{x}</span>
-        ))}
-      </div>
+      <CompactBusinessPicker />
     </div>
   );
 }

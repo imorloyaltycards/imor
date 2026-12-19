@@ -69,3 +69,30 @@ export function BusinessPicker() {
     </div>
   );
 }
+
+/** Tablet and phone version: the same 8 business types as chips; the phone also shows the chosen type's photo. */
+export function CompactBusinessPicker() {
+  const [key, setKey] = useState("barber");
+  const t = TYPES.find((x) => x.key === key)!;
+  const chip = (on: boolean) =>
+    `min-h-[40px] rounded-st border px-s-md py-s-sm text-center font-label text-label-md transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple ${
+      on ? "border-light-primary bg-light-surface-container text-light-on-primary-container" : "border-light-outline-variant bg-light-surface text-light-on-surface hover:bg-light-surface-container-low"
+    }`;
+  return (
+    <>
+      <div className="relative aspect-[16/10] overflow-hidden rounded-st-md border border-light-outline-variant bg-light-surface md:hidden">
+        <Image src={t.photo} alt={t.alt} fill sizes="100vw" className="object-cover" />
+      </div>
+      <div role="tablist" aria-label="Business type" className="grid grid-cols-2 gap-s-sm md:grid-cols-4">
+        {TYPES.map((x) => (
+          <button key={x.key} type="button" role="tab" aria-selected={x.key === key} onClick={() => setKey(x.key)} className={chip(x.key === key)}>
+            {x.label}
+          </button>
+        ))}
+      </div>
+      <p role="tabpanel" aria-live="polite" className="font-body text-body-sm text-light-on-surface-variant">
+        <span className="font-label text-label-md text-light-on-surface">{t.title}</span> · Default: {t.mode}. {t.example}
+      </p>
+    </>
+  );
+}
