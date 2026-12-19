@@ -391,6 +391,11 @@ export async function checkScan(b: Business, raw: string, staffId: string | null
     track("scan_failed", b.id, card.id, "expired_code", staffId);
     return { ok: false, error: "expired_code", card };
   }
+  return checkCard(b, card, staffId);
+}
+
+/** Can this card take a stamp now? Adds nothing. Used by staff approval and by phone-number lookup. */
+export async function checkCard(b: Business, card: Card, staffId: string | null): Promise<{ ok: true; card: Card } | Extract<ScanResult, { ok: false }>> {
   const recent = await recentStamps(q, card.id);
   const check = checkStamp(recent.today, recent.minutesSinceLast, rulesOf(b), { sameVisit: false });
   if (check.ok) return { ok: true, card };

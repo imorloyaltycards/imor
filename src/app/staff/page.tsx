@@ -10,6 +10,7 @@ import { Scanner } from "./Scanner";
 import { PinPad } from "./[slug]/PinPad";
 import { lockDeviceAction, ownerUnlockAction, staffLogout, switchStaffAction, unlockDeviceAction } from "./actions";
 import Link from "next/link";
+import { MIcon } from "@/components/MIcon";
 
 export const metadata = { title: "Till" };
 
@@ -83,60 +84,78 @@ export default async function StaffHome() {
     if (r) lastScan = { name: r.first_name, progress: termsFor(b).progress(r.stamps, r.points) };
   }
 
+  const ownerHere = !staff && owner?.businessId === b.id;
+  const who = onDevice ? (staff ? `${onDevice.name} · ${staff.name}` : onDevice.name) : staff ? staff.name : "Owner";
+  const iconBtn =
+    "inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-s-xs rounded-st border border-light-outline-variant bg-light-surface px-s-sm font-label text-label-sm text-light-on-surface hover:border-light-primary sm:px-s-md";
+  const switchLabel = staff ? (b.switch_staff ? "Switch staff" : "Sign out") : "Staff sign in";
+
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 pb-5 pt-4">
-      {onDevice ? (
-        <header className="mb-3 text-center">
-          <Wordmark href="/staff" className="text-[22px]" />
-          <div className="mt-2 font-display text-xl font-semibold">{b.name}</div>
-          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2">
-            <DevicePill name={onDevice.name} />
-            {staff && <span className="rounded-full bg-soft px-3 py-1 text-sm font-medium">{staff.name}</span>}
+    <>
+      <header className="border-b border-light-outline-variant bg-light-surface">
+        <div className="mx-auto flex w-full max-w-[420px] items-center justify-between gap-s-sm px-s-lg py-s-sm sm:max-w-[768px] lg:max-w-[960px]">
+          <div className="flex min-w-0 items-center gap-s-sm">
+            {ownerHere && (
+              <>
+                <Link href="/portal" aria-label="Back to dashboard" className="inline-flex min-h-[44px] items-center gap-s-xs rounded-st pr-s-xs font-label text-label-md text-light-on-surface-variant hover:text-light-on-surface">
+                  <MIcon name="arrow_back" size={20} />
+                  <span className="hidden sm:inline">Dashboard</span>
+                </Link>
+                <span className="hidden h-5 w-px bg-light-outline-variant sm:block" aria-hidden />
+              </>
+            )}
+            <div className="flex min-w-0 flex-col sm:flex-row sm:items-center sm:gap-s-sm">
+              <span className="truncate font-title text-title-md text-light-on-surface">{b.name}</span>
+              <span className="truncate font-label text-label-sm text-light-on-surface-variant sm:rounded-full sm:bg-light-surface-container sm:px-s-sm sm:py-s-xs sm:text-light-on-primary-container">
+                {who}
+              </span>
+            </div>
           </div>
-        </header>
-      ) : (
-        <header className="mb-4 flex items-center justify-between">
-          <div>
-            <div className="font-display text-xl font-semibold">{b.name}</div>
-            <div className="text-sm text-ink-soft">{staff ? staff.name : "Owner"}</div>
-          </div>
-          {staff && (
-            <form action={b.switch_staff ? switchStaffAction : staffLogout}>
-              <button className="rounded-xl px-3 py-2 text-sm text-ink-soft hover:bg-paper">{b.switch_staff ? "Switch staff" : "Sign out"}</button>
-            </form>
-          )}
-        </header>
-      )}
-      <Scanner
-        mode={b.mode}
-        stampsRequired={b.stamps_required}
-        pointsRequired={b.points_required}
-        pointsPerVisit={b.points_per_visit}
-        stampsPerVisit={b.stamps_per_visit ?? 1}
-        rewardText={b.reward_text}
-        accent={b.accent_color}
-        maxPerDay={b.max_stamps_per_day}
-        treats={treats}
-        shared={Boolean(onDevice && !staff)}
-        lastScan={lastScan}
-      />
-      {onDevice && (
-        <footer className="mt-3 flex items-center justify-center gap-2 text-sm text-ink-soft">
-          {b.switch_staff &&
-            (staff ? (
-              <form action={switchStaffAction}>
-                <button className="rounded-xl px-3 py-2 hover:bg-paper">Switch staff</button>
+          <div className="flex shrink-0 items-center gap-s-xs">
+            {staff ? (
+              <form action={b.switch_staff ? switchStaffAction : staffLogout}>
+                <button aria-label={switchLabel} className={iconBtn}>
+                  <MIcon name="switch_account" size={20} className="text-light-primary" />
+                  <span className="hidden sm:inline">{switchLabel}</span>
+                </button>
               </form>
             ) : (
-              <Link href={`/staff/${b.slug}`} className="rounded-xl px-3 py-2 hover:bg-paper">
-                Staff sign in
-              </Link>
-            ))}
-          <form action={lockDeviceAction}>
-            <button className="rounded-xl px-3 py-2 hover:bg-paper">Lock device</button>
-          </form>
-        </footer>
-      )}
-    </main>
+              onDevice &&
+              b.switch_staff && (
+                <Link href={`/staff/${b.slug}`} aria-label={switchLabel} className={iconBtn}>
+                  <MIcon name="switch_account" size={20} className="text-light-primary" />
+                  <span className="hidden sm:inline">{switchLabel}</span>
+                </Link>
+              )
+            )}
+            {onDevice && (
+              <form action={lockDeviceAction}>
+                <button aria-label="Lock device" className={iconBtn}>
+                  <MIcon name="lock" size={20} />
+                  <span className="hidden sm:inline">Lock</span>
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      </header>
+      <main className="mx-auto flex w-full max-w-[420px] flex-1 flex-col px-s-lg py-s-md sm:max-w-[768px] lg:max-w-[960px] lg:py-s-xl">
+        <Scanner
+          mode={b.mode}
+          stampsRequired={b.stamps_required}
+          pointsRequired={b.points_required}
+          pointsPerVisit={b.points_per_visit}
+          stampsPerVisit={b.stamps_per_visit ?? 1}
+          rewardText={b.reward_text}
+          accent={b.accent_color}
+          maxPerDay={b.max_stamps_per_day}
+          treats={treats}
+          shared={Boolean(onDevice && !staff)}
+          lastScan={lastScan}
+          context={`${b.name} · ${onDevice ? onDevice.name : staff ? staff.name : "Owner"}`}
+          approval={b.approval_mode === "staff" ? "staff" : "auto"}
+        />
+      </main>
+    </>
   );
 }

@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { termsFor, type Terms } from "@/lib/terms";
-import { confirmScanAction, extraStampAction, giveTreatAction, redeemAction, sendTreatAction, scanAction, undoAction, type ConfirmView, type ScanView, type StaffCardView } from "./actions";
+import { MIcon } from "@/components/MIcon";
+import { confirmScanAction, lookupAction, type LookupMatch, type ScanReply, extraStampAction, giveTreatAction, redeemAction, sendTreatAction, scanAction, undoAction, type ConfirmView, type ScanView, type StaffCardView } from "./actions";
 
 /**
  * The staff screen. One job: point the camera at the customer's card.
@@ -25,11 +26,14 @@ type Props = {
   /** Shared counter device: sensitive actions ask for a personal PIN; the last scan is shown while idle. */
   shared?: boolean;
   lastScan?: { name: string; progress: string } | null;
+  /** "Larks Café · Main Counter" (or the staff member / owner) for the result card's top line. */
+  context: string;
+  approval: "auto" | "staff";
 };
 
 type TreatInput = { preset: string } | { title: string; message: string; days: number | null };
 /** A sensitive action waiting for a staff PIN (shared devices only). */
-type PinAsk = { kind: "undo"; error?: string } | { kind: "send"; treat: TreatInput; error?: string } | null;
+type PinAsk = { kind: "undo"; error?: string } | { kind: "lookup"; raw: string; error?: string } | { kind: "send"; treat: TreatInput; error?: string } | null;
 
 /** The treat steps that temporarily replace the bottom buttons. */
 type Sheet =
@@ -81,7 +85,11 @@ export function Scanner(p: Props) {
   const t = termsFor(
     card?.rules ?? { mode: p.mode, stamps_required: p.stampsRequired, points_required: p.pointsRequired, points_per_visit: p.pointsPerVisit, stamps_per_visit: p.stampsPerVisit ?? 1 },
   );
-  const [typing, setTyping] = useState(false);
+  const [code, setCode] = useState("");
+  const [lookupMsg, setLookupMsg] = useState<string | null>(null);
+  const [matches, setMatches] = useState<LookupMatch[] | null>(null);
+  const [live, setLive] = useState(false);
+  const [viaLookup, setViaLookup] = useState(false);
   const [camError, setCamError] = useState(false);
   const [pending, start] = useTransition();
   const [confirm, setConfirm] = useState<ConfirmView | null>(null);
@@ -150,7 +158,7 @@ export function Scanner(p: Props) {
         maxScansPerSecond: 8,
       });
       scanner.current = s;
-      s.start().catch(() => setCamError(true));
+      s.start().then(() => setLive(true)).catch(() => setCamError(true));
     })();
     return () => {
       cancelled = true;
@@ -167,6 +175,8 @@ export function Scanner(p: Props) {
     setAdded(0);
     setSheet(null);
     setPinAsk(null);
+    setMatches(null);
+    setViaLookup(false);
     busy.current = false;
     scanner.current?.start().catch(() => setCamError(true));
   }, []);
@@ -270,113 +280,234 @@ export function Scanner(p: Props) {
       }
     });
 
+  const doLookup = (raw: string, pin?: string) =>
+    start(async () => {
+      const r = await lookupAction(raw, pin);
+      if ("pinRequired" in r) return setPinAsk({ kind: "lookup", raw, error: pin ? r.error : undefined });
+      setPinAsk(null);
+      if (!r.ok) return setLookupMsg(r.error);
+      setLookupMsg(null);
+      setCode("");
+      if (r.matches.length === 1) return openReply(r.matches[0].reply);
+      setMatches(r.matches);
+    });
+
+  /** A lookup result opens like a scan in staff approval: nothing is added until staff confirm. */
+  const openReply = (r: ScanReply) => {
+    busy.current = true;
+    scanner.current?.stop();
+    setMatches(null);
+    setViaLookup(true);
+    if (r.ok === null) {
+      setResult(null);
+      setConfirm(r);
+      setCard(r.card);
+      setUndoId(null);
+      setNotice(null);
+      setAdded(0);
+    } else show(r);
+  };
+
+  const submitCode = (raw: string) => {
+    const v = raw.trim();
+    if (!v) return;
+    setLookupMsg(null);
+    // A mobile number looks the customer up; anything else is the code printed under their QR.
+    if (/^[+\d\s()-]{10,}$/.test(v) && /\d{10}/.test(v.replace(/\D/g, ""))) doLookup(v);
+    else {
+      setCode("");
+      handle(v);
+    }
+  };
+
   const showing = result !== null || confirm !== null;
   const err = result && !result.ok ? errorText(result, p.maxPerDay, t) : null;
   const canExtra = card && (result?.ok || (result?.ok === false && result.error === "too_soon"));
+  const unitWord = t.mode === "stamps" ? (t.perVisit === 1 ? "stamp" : "stamps") : "points";
+  const meta = `${p.context} · ${viaLookup ? "Found by mobile number" : confirm || p.approval === "staff" ? "Staff approval" : "Automatic"}`;
+  const tone = confirm ? "border-light-primary" : err ? (isLimit(result) ? "border-warning/50" : "border-light-error/40") : "border-success/40";
 
   return (
-    <div className="flex flex-1 flex-col">
-      {/* Camera */}
-      <div className={`relative overflow-hidden rounded-3xl bg-ink ${showing ? "hidden" : "flex-1"}`} style={{ minHeight: 360 }}>
-        <video ref={video} className="absolute inset-0 h-full w-full object-cover" muted playsInline />
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-5 text-center text-lg font-medium text-white">
-          {pending ? "Checking…" : camError ? "Camera blocked. Allow camera, or type the code." : "Scan customer card"}
-        </div>
-      </div>
-
-      {!showing && lastOk && (
-        <div className="mt-3 flex items-center gap-3 rounded-2xl border border-line bg-white px-4 py-3">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-good text-sm text-good" aria-hidden>
-            ✓
-          </span>
-          <div className="min-w-0">
-            <div className="font-semibold">Last scan successful</div>
-            <div className="truncate text-sm text-ink-soft">
-              {lastOk.name} · {lastOk.progress}
+    <div className="grid flex-1 content-start gap-s-md sm:grid-cols-2 sm:items-start sm:gap-s-lg">
+      {/* Camera + manual entry */}
+      <section
+        className={`flex-col gap-s-md rounded-st-lg border border-light-outline-variant bg-light-surface p-s-md sm:p-s-lg ${showing || matches ? "hidden sm:flex" : "flex"}`}
+      >
+        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-st-lg bg-deep-plum text-on-deep-plum">
+          <video ref={video} className="absolute inset-0 h-full w-full object-cover" muted playsInline />
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-s-sm p-s-md text-center">
+            <div className="flex h-[104px] w-[104px] items-center justify-center rounded-st-lg border-2 border-soft-lavender/70 lg:h-[140px] lg:w-[140px]">
+              {!live && <MIcon name="qr_code_scanner" size={36} className="text-soft-lavender" />}
             </div>
+            <p className="rounded-st bg-deep-plum/60 px-s-sm font-body text-label-sm text-soft-lavender sm:text-body-md" aria-live="polite">
+              {pending ? "Checking…" : camError ? "Camera blocked. Allow the camera, or find them by mobile number." : "Point at the customer's loyalty card"}
+            </p>
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            setCamError(false);
+            scanner.current?.start().then(() => setLive(true)).catch(() => setCamError(true));
+          }}
+          className={`${PRIMARY} min-h-[52px]`}
+        >
+          <MIcon name="qr_code_scanner" size={22} />
+          Scan customer card
+        </button>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submitCode(code);
+          }}
+          className="flex items-center gap-s-xs border-t border-light-outline-variant pt-s-md"
+        >
+          <input
+            name="code"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            inputMode="text"
+            autoComplete="off"
+            aria-label="Mobile number or card code"
+            placeholder="Find by mobile number…"
+            className="min-h-[44px] min-w-0 flex-1 rounded-st border border-light-outline bg-light-background px-s-sm font-body text-body-md"
+          />
+          <button disabled={pending || !code.trim()} className="min-h-[44px] rounded-st border border-light-outline-variant bg-light-surface px-s-md font-label text-label-md hover:border-light-primary disabled:opacity-60">
+            Look up
+          </button>
+        </form>
+        {lookupMsg && <p className="-mt-s-xs font-body text-body-sm text-light-error">{lookupMsg}</p>}
+        {pinAsk?.kind === "lookup" && (
+          <PinSheet title="Looking up a customer needs your staff PIN" error={pinAsk.error} pending={pending} onPin={(pin) => doLookup(pinAsk.raw, pin)} onCancel={() => setPinAsk(null)} />
+        )}
+      </section>
+
+      {/* Several cards share this number: pick by first name */}
+      {matches && (
+        <section className="flex flex-col gap-s-sm rounded-st-lg border border-light-primary bg-light-surface p-s-md sm:p-s-lg">
+          <h2 className="font-title text-title-md">Which customer?</h2>
+          <p className="font-body text-body-sm text-light-on-surface-variant">Ask their first name. Nothing is added until you confirm.</p>
+          {matches.map((m, i) => (
+            <button key={i} onClick={() => openReply(m.reply)} className={`${SECONDARY} min-h-[52px] justify-between`}>
+              <span className="font-title text-title-md">{m.firstName}</span>
+              <span className="text-light-on-surface-variant">mobile ending {m.last4}</span>
+            </button>
+          ))}
+          <button onClick={next} className="min-h-[44px] font-label text-label-md text-light-on-surface-variant">
+            Cancel
+          </button>
+        </section>
       )}
 
-      {!showing && (
-        <div className="mt-3">
-          {typing ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const v = new FormData(e.currentTarget).get("code");
-                if (v) handle(String(v));
-              }}
-              className="flex gap-2"
-            >
-              <input name="code" autoFocus placeholder="ABCD-1234" className="field flex-1 font-mono uppercase tracking-widest" />
-              <button className="btn-primary">Go</button>
-            </form>
-          ) : (
-            <button onClick={() => setTyping(true)} className="btn-ghost w-full">
-              Type card number instead
-            </button>
-          )}
-        </div>
+      {/* Idle: the last successful scan, so staff can glance back at it */}
+      {!showing && !matches && lastOk && (
+        <section className="flex flex-col gap-s-sm rounded-st-lg border border-success/40 bg-light-surface p-s-md sm:p-s-lg">
+          <span className="font-label text-label-sm text-light-on-surface-variant">{meta}</span>
+          <div className="flex items-center gap-s-sm">
+            <MIcon name="check_circle" size={24} className="text-success" />
+            <div className="min-w-0">
+              <div className="font-title text-title-md">Last scan successful</div>
+              <div className="truncate font-body text-label-sm text-light-on-surface-variant">
+                {lastOk.name} · {lastOk.progress}
+              </div>
+            </div>
+          </div>
+        </section>
       )}
 
       {/* Result */}
       {showing && (
-        <div className="flex flex-1 flex-col">
-          <div
-            className={`rounded-3xl p-6 text-center ${confirm ? "bg-soft" : err ? (isLimit(result) ? "bg-gold/25" : "bg-bad/10") : "bg-good/10"}`}
-          >
-            {confirm ? (
-              <>
-                <div className="text-sm font-semibold uppercase tracking-[0.18em] text-violet">Check the purchase</div>
-                <div className="mt-2 text-3xl font-semibold">{confirm.condition}</div>
-                {confirm.terms && <div className="mt-1 text-ink-soft">{confirm.terms}</div>}
-              </>
-            ) : err ? (
-              <>
-                <div className="text-5xl">{isLimit(result) ? "✋" : "⚠️"}</div>
-                <div className="mt-2 text-2xl font-semibold">{err.title}</div>
-                <div className="mt-1 text-ink-soft">{err.body}</div>
-              </>
-            ) : (
-              <>
-                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-good text-3xl text-white">✓</div>
-                <div className="mt-3 text-2xl font-semibold">{t.added(added)}</div>
-              </>
+        <section className={`flex flex-col gap-s-md rounded-st-lg border bg-light-surface p-s-md sm:p-s-lg ${tone}`} aria-live="polite">
+          <div className="flex items-start justify-between gap-s-sm">
+            <span className={`font-label text-label-sm ${confirm ? "text-light-primary" : "text-light-on-surface-variant"}`}>{meta}</span>
+            {result?.ok && added > 0 && (
+              <span className="shrink-0 rounded-full bg-success-container px-s-sm py-s-xs font-label text-label-sm text-on-success-container tabular-nums">
+                +{added * t.perVisit} {t.mode === "stamps" ? (added * t.perVisit === 1 ? "stamp" : "stamps") : "pts"}
+              </span>
             )}
           </div>
 
-          {card && (
-            <div className="panel mt-4 text-center">
-              <div className="text-sm uppercase tracking-[0.18em] text-ink-soft">Customer</div>
-              <div className="font-display text-5xl font-semibold">{card.firstName}</div>
-              <div className="mt-1 text-sm text-ink-soft">
-                {card.visits} {card.visits === 1 ? "visit" : "visits"} · since {card.memberSince}
+          {confirm ? (
+            <>
+              <div className="flex items-center justify-between gap-s-sm">
+                <h2 className="font-headline text-headline-md">{confirm.card.firstName}</h2>
+                <span className="rounded-full bg-light-surface-container px-s-md py-s-xs font-label text-label-sm text-light-on-primary-container tabular-nums">
+                  {t.progress(confirm.card.stamps, confirm.card.points)}
+                </span>
               </div>
-              <div className="mt-4 text-2xl font-semibold">
-                {t.progress(card.stamps, card.points)}
+              <div className="flex gap-s-sm rounded-st bg-light-primary-container p-s-md">
+                <MIcon name="info" size={20} className="mt-0.5 text-light-primary" />
+                <div>
+                  <div className="font-label text-label-sm text-light-primary">Check the purchase</div>
+                  <p className="font-body text-body-md text-light-on-primary-container">Qualifying purchase: {confirm.condition}.</p>
+                  {confirm.terms && <p className="font-body text-body-sm text-light-on-surface-variant">{confirm.terms}</p>}
+                </div>
               </div>
-              {card.treats.map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => setSheet({ kind: "give", id: t.id, title: t.title })}
-                  disabled={pending}
-                  className="btn-gold mt-5 w-full py-5 text-xl"
-                >
-                  🎁 Give treat: {t.title}
-                </button>
-              ))}
-              {card.rewards > 0 && (
-                <button onClick={doRedeem} disabled={pending} className="btn-gold mt-5 w-full py-5 text-xl">
-                  🎁 Give reward{card.rewards > 1 ? ` (${card.rewards} ready)` : ""}
-                </button>
-              )}
+            </>
+          ) : err ? (
+            <div className="flex items-center gap-s-md">
+              <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${isLimit(result) ? "bg-warning-container text-warning" : "bg-light-error-container text-light-error"}`}>
+                <MIcon name={isLimit(result) ? "schedule" : "warning"} size={24} />
+              </span>
+              <div className="min-w-0">
+                <h2 className="font-headline text-headline-sm">{err.title}</h2>
+                <p className="font-body text-body-md text-light-on-surface-variant">
+                  {card ? <b className="font-semibold text-light-on-surface">{card.firstName} · </b> : null}
+                  {err.body}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-s-md">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-success-container text-success">
+                <MIcon name="check_circle" size={26} />
+              </span>
+              <div className="min-w-0">
+                <h2 className="font-headline text-headline-sm sm:text-headline-md">{t.added(added)}</h2>
+                {card && (
+                  <p className="font-body text-body-md text-light-on-surface-variant">
+                    <b className="font-semibold text-light-on-surface">{card.firstName}</b> · {t.progress(card.stamps, card.points)}
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
-          {notice && <div className={`mt-3 text-center text-lg font-medium ${noticeBad ? "text-bad" : "text-good"}`}>{notice}</div>}
+          {card && (
+            <p className="-mt-s-xs font-body text-label-sm text-light-on-surface-variant">
+              {card.visits} {card.visits === 1 ? "visit" : "visits"} · member since {card.memberSince}
+            </p>
+          )}
 
-          {pinAsk ? (
+          {notice && (
+            <p className={`rounded-st px-s-md py-s-sm font-body text-body-md ${noticeBad ? "bg-light-error-container text-light-on-error-container" : "bg-success-container text-on-success-container"}`}>
+              {notice}
+            </p>
+          )}
+
+          {/* Rewards and treats ready to hand over: one tap, no PIN (PINs are only for corrections and discretionary actions) */}
+          {card && !confirm && !sheet && !pinAsk && (card.rewards > 0 || card.treats.length > 0) && (
+            <div className="flex flex-col gap-s-sm rounded-st border border-light-primary bg-light-primary-container/50 p-s-md">
+              <div className="flex items-center gap-s-sm">
+                <MIcon name="redeem" size={22} className="text-light-primary" />
+                <span className="font-label text-label-md text-light-primary">
+                  {card.rewards > 0 ? `Reward ready · ${card.firstName}` : `Treat ready · ${card.firstName}`}
+                </span>
+              </div>
+              {card.rewards > 0 && (
+                <button onClick={doRedeem} disabled={pending} className={`${PRIMARY} min-h-[52px]`}>
+                  Give reward{card.rewards > 1 ? ` (${card.rewards} ready)` : ""}: {p.rewardText}
+                </button>
+              )}
+              {card.treats.map((tr) => (
+                <button key={tr.id} onClick={() => setSheet({ kind: "give", id: tr.id, title: tr.title })} disabled={pending} className={`${SECONDARY} min-h-[48px]`}>
+                  Give treat: {tr.title}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {pinAsk && pinAsk.kind !== "lookup" ? (
             <PinSheet
               title={pinAsk.kind === "undo" ? "Undo needs your staff PIN" : "Sending a treat needs your staff PIN"}
               error={pinAsk.error}
@@ -396,39 +527,52 @@ export function Scanner(p: Props) {
               onCancel={() => setSheet(null)}
             />
           ) : confirm ? (
-            <button onClick={doConfirm} disabled={pending} className="btn-primary mt-4 w-full py-5 text-xl">
-              {pending ? "Adding…" : `✓ Confirm & add ${t.mode === "stamps" ? (t.perVisit === 1 ? "stamp" : "stamps") : "points"}`}
-            </button>
+            <>
+              <button onClick={doConfirm} disabled={pending} className={`${PRIMARY} min-h-[56px]`}>
+                {pending ? "Adding…" : `Confirm & add ${unitWord}`}
+              </button>
+              <button onClick={next} className="min-h-[44px] font-label text-label-md text-light-on-surface-variant hover:text-light-on-surface">
+                Cancel scan
+              </button>
+            </>
           ) : (
             <>
-              {canExtra && (
-                <button onClick={doExtra} disabled={pending} className="btn-ghost mt-4 w-full py-4 text-xl">
-                  {t.extra} <span className="ml-1 text-base font-normal text-ink-soft">bought more</span>
-                </button>
-              )}
-              {card && p.treats.canSend && (
-                <button onClick={() => setSheet({ kind: "pick" })} disabled={pending} className="btn-ghost mt-3 w-full py-4 text-xl">
-                  🎁 Send a treat
-                </button>
+              <button onClick={next} className={`${PRIMARY} min-h-[56px]`}>
+                Scan next customer
+              </button>
+              {(canExtra || (card && p.treats.canSend) || undoId) && (
+                <div className="flex flex-wrap gap-s-sm">
+                  {canExtra && (
+                    <button onClick={doExtra} disabled={pending} className={`${SECONDARY} min-h-[48px] flex-1 basis-[45%] whitespace-nowrap`}>
+                      {t.extra} <span className="font-normal text-light-on-surface-variant">bought more</span>
+                    </button>
+                  )}
+                  {card && p.treats.canSend && (
+                    <button onClick={() => setSheet({ kind: "pick" })} disabled={pending} className={`${SECONDARY} min-h-[48px] flex-1 basis-[45%] whitespace-nowrap`}>
+                      <MIcon name="card_giftcard" size={20} />
+                      Send a treat
+                    </button>
+                  )}
+                  {undoId && (
+                    <button onClick={() => doUndo()} disabled={pending} className={`${SECONDARY} min-h-[48px] flex-1 basis-[45%] whitespace-nowrap`}>
+                      <MIcon name="history" size={20} />
+                      Undo
+                    </button>
+                  )}
+                </div>
               )}
             </>
           )}
-
-          <div className={`mt-auto flex gap-3 pt-5 ${sheet || pinAsk ? "hidden" : ""}`}>
-            {undoId && (
-              <button onClick={() => doUndo()} disabled={pending} className="btn-ghost flex-1">
-                ↩ Undo
-              </button>
-            )}
-            <button onClick={next} className={`${confirm ? "btn-ghost" : "btn-primary"} flex-[2] py-5 text-xl`}>
-              {confirm ? "Cancel scan" : "Next customer"}
-            </button>
-          </div>
-        </div>
+        </section>
       )}
     </div>
   );
 }
+
+const PRIMARY =
+  "inline-flex w-full items-center justify-center gap-s-sm rounded-st bg-light-primary px-s-lg font-label text-label-lg text-light-on-primary hover:bg-light-primary-hover disabled:opacity-60";
+const SECONDARY =
+  "inline-flex w-full items-center justify-center gap-s-sm rounded-st border border-light-outline-variant bg-light-surface px-s-md font-label text-label-md text-light-on-surface hover:border-light-primary disabled:opacity-60";
 
 function TreatSheet(props: {
   sheet: NonNullable<Sheet>;

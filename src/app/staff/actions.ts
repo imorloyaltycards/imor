@@ -8,12 +8,13 @@ import { clearStaff, getOwner, getActiveStaff, setStaffSession } from "@/lib/ses
 import { getDevice, setLocked, consumeSetup } from "@/lib/devices";
 import { withDevice } from "@/lib/actor";
 import { trackNow } from "@/lib/metrics";
-import { checkScan, confirmStamp, getBusiness, getBusinessBySlug, getCard, redeem, stamp, stampExtra, undo, type Business, type Card, type ScanResult } from "@/lib/store";
+import { checkCard, checkScan, confirmStamp, getBusiness, getBusinessBySlug, getCard, redeem, stamp, stampExtra, undo, type Business, type Card, type ScanResult } from "@/lib/store";
 import { hasFeature } from "@/lib/plan";
 import { availableRewards, canSendTreat, issueReward, redeemReward, rewardLine, rewardSettings } from "@/lib/rewards";
 import { notifyCustomer } from "@/lib/notify";
 import { onCardChanged } from "@/lib/wallet";
 import { qualifyText } from "@/lib/qualify";
+import { normaliseUkMobile } from "@/lib/phone";
 import { SignJWT, jwtVerify } from "jose";
 import { sessionKey } from "@/lib/session";
 
@@ -157,6 +158,47 @@ export async function scanAction(raw: string): Promise<ScanReply> {
     });
   }
   return withDevice(w.deviceId, async () => toView(await stamp(b, raw, w.staffId), b));
+}
+
+export type LookupMatch = { firstName: string; last4: string; reply: ScanReply };
+export type LookupResult = { ok: true; matches: LookupMatch[] } | { ok: false; error: string } | { pinRequired: true; error?: string };
+
+const LOOKUP_PER_10_MIN = 10;
+
+/**
+ * Phone-number lookup, for when a customer can't show their card. Never adds anything by itself:
+ * staff see the first name + last 4 digits, then "Confirm & add" as in staff approval.
+ * Personal PIN on a shared device, rate-limited per person/device, and every lookup is logged.
+ */
+export async function lookupAction(raw: string, pin?: string): Promise<LookupResult> {
+  const w = await who();
+  if (!w) return { ok: false, error: "Signed out. Enter your PIN again." };
+  const phone = normaliseUkMobile(raw);
+  if (!phone) return { ok: false, error: "Enter their full UK mobile number, e.g. 07700 900123." };
+  const person = await personFor(w, pin);
+  if ("pinRequired" in person) return person;
+  const [{ n }] = await q<{ n: number }>(
+    `select count(*)::int n from metrics where business_id = $1 and kind = 'phone_lookup' and created_at > now() - interval '10 minutes'
+       and staff_id is not distinct from $2 and device_id is not distinct from $3`,
+    [w.businessId, person.staffId, w.deviceId],
+  );
+  if (n >= LOOKUP_PER_10_MIN) return { ok: false, error: "Too many lookups. Try again in a few minutes, or scan their card." };
+  const b = (await getBusiness(w.businessId))!;
+  const cards = await q<Card>("select * from cards where business_id = $1 and phone = $2 order by created_at limit 5", [b.id, phone]);
+  const last4 = phone.slice(-4);
+  return withDevice(w.deviceId, async () => {
+    await trackNow("phone_lookup", b.id, cards.length === 1 ? cards[0].id : null, `matches:${cards.length} ending:${last4}`, person.staffId);
+    if (!cards.length) return { ok: false as const, error: `No card with a mobile ending ${last4}. Check the number, or ask them to join.` };
+    const matches: LookupMatch[] = [];
+    for (const c of cards) {
+      const r = await checkCard(b, c, person.staffId);
+      const reply: ScanReply = r.ok
+        ? { ok: null, card: await view(c, b), ticket: await scanTicket(c.id, b.id), condition: qualifyText(b), terms: b.programme_terms?.trim() || null }
+        : await toView(r, b);
+      matches.push({ firstName: c.first_name, last4, reply });
+    }
+    return { ok: true as const, matches };
+  });
 }
 
 /** Staff approval mode: "Confirm & add stamp/points" after checking the purchase. Limits are checked again here. */
