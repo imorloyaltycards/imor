@@ -4,6 +4,32 @@ import { decodeBackup, encodeBackup, listBackups, makeBackup, pruneBackups, read
 
 /** Backup and restore-test jobs, shared by the scheduled endpoints and the admin page. Every run is recorded. */
 
+/**
+ * Tell the platform admins (ADMIN_EMAILS) when a backup or restore test goes wrong. The "[backup-alert]" log line
+ * also lets a Google Cloud log-based alert fire, which still works if email isn't set up.
+ */
+export async function backupAlert(subject: string, detail: string) {
+  console.error(`[backup-alert] ${subject}: ${detail}`);
+  const to = (process.env.ADMIN_EMAILS ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (!to.length || !process.env.RESEND_API_KEY) return;
+  const { sendEmail } = await import("./email");
+  const where = process.env.DB_SCHEMA?.trim() ? `preview (${process.env.DB_SCHEMA})` : "LIVE";
+  for (const a of to)
+    await sendEmail(a, `iMor ${where}: ${subject}`, `${subject}\n\n${detail}\n\nCheck /admin > Backups.`).catch((e) => console.error("[backup-alert] email failed", e));
+}
+
+/** Called by the scheduler: alert (once a day) if there has been no successful backup for 26 hours. */
+export async function checkBackupsFresh() {
+  const r = await q<{ last: Date | null; any: number }>(
+    "select max(created_at) filter (where ok and kind = 'backup') as last, count(*)::int as any from backup_runs",
+  );
+  const last = r[0]?.last ? new Date(r[0].last) : null;
+  if (last && Date.now() - last.getTime() < 26 * 3600_000) return { ok: true, last };
+  const detail = last ? `The last successful backup was ${last.toISOString()}.` : "There has never been a successful backup.";
+  await backupAlert("No backup in the last 26 hours", detail);
+  return { ok: true, stale: true, last, alerted: true };
+}
+
 const prefixFor = (schema: string) => process.env.BACKUP_PREFIX?.trim() || (schema === "public" ? "live" : schema);
 
 async function record(kind: string, ok: boolean, file: string | null, detail: object, by: string) {
@@ -32,6 +58,7 @@ export async function runBackup(by: string) {
     const error = String((e as Error).message).slice(0, 300);
     console.error("[backup] failed", e);
     await record("backup", false, null, { error }, by);
+    await backupAlert("Backup failed", error);
     return { ok: false, error };
   } finally {
     await conn.sql.end({ timeout: 5 });
@@ -44,7 +71,11 @@ export async function runRestoreTest(by: string) {
   const target = "restore_test";
   try {
     const latest = (await listBackups(prefixFor(conn.schema))).at(-1);
-    if (!latest) return { ok: false, error: "No backups yet" };
+    if (!latest) {
+      await record("restore_test", false, null, { error: "No backups to test" }, by);
+      await backupAlert("Restore test could not run", "There are no backups to test.");
+      return { ok: false, error: "No backups yet" };
+    }
     const backup = decodeBackup(await readBackup(latest.name));
     await conn.sql.unsafe(`drop schema if exists ${target} cascade`);
     const t0 = Date.now();
@@ -52,11 +83,13 @@ export async function runRestoreTest(by: string) {
     const ms = Date.now() - t0;
     const mismatched = report.tables.filter((t) => !t.match);
     await record("restore_test", report.ok, latest.name, { ms, tables: report.tables.length, rows: report.tables.reduce((n, t) => n + t.restored, 0), mismatched }, by);
+    if (!report.ok) await backupAlert("Restore test found differences", `Tables: ${mismatched.map((t) => t.name).join(", ")} (backup ${latest.name})`);
     return { ...report, file: latest.name, backup_created: backup.created_at, ms };
   } catch (e) {
     const error = String((e as Error).message).slice(0, 300);
     console.error("[restore-test] failed", e);
     await record("restore_test", false, null, { error }, by);
+    await backupAlert("Restore test failed", error);
     return { ok: false, error };
   } finally {
     await conn.sql.unsafe(`drop schema if exists ${target} cascade`).catch(() => {});
