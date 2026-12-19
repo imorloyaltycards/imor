@@ -19,7 +19,7 @@ export default async function SetupCardPage() {
         </Link>
         <div className="flex flex-col gap-s-xs lg:hidden">
           <h1 className="text-balance font-headline text-headline-md text-light-on-surface">Design your loyalty card</h1>
-          <p className="font-body text-body-md text-light-on-surface-variant">Decide how customers earn rewards first, then personalise your card&apos;s look.</p>
+          <p className="font-body text-body-md text-light-on-surface-variant">This replaces your paper card. Choose how customers earn rewards, then how the card looks.</p>
         </div>
         <CardEditor initial={cardInit(b)} welcome heading="Design your loyalty card" />
       </main>

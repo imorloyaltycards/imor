@@ -19,8 +19,8 @@ export default async function SetupPage() {
         <div className="flex flex-col gap-s-xs">
           <h1 className="text-balance font-headline text-headline-md text-light-on-surface lg:text-headline-lg">Tell us about your business</h1>
           <p className="font-body text-body-md text-light-on-surface-variant">
-            <span className="sm:hidden">We&apos;ll suggest helpful defaults—you can change anything later.</span>
-            <span className="hidden sm:inline">We&apos;ll suggest helpful defaults for your loyalty card—you can change anything later.</span>
+            <span className="sm:hidden">Let&apos;s put your loyalty card on your customers&apos; phones. You can change anything later.</span>
+            <span className="hidden sm:inline">Let&apos;s put your loyalty card on your customers&apos; phones. We&apos;ll suggest helpful defaults, and you can change anything later.</span>
           </p>
         </div>
         <SetupForm options={options} action={createBusiness} />

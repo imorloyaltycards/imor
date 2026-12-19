@@ -5,7 +5,9 @@ import { PasswordField } from "@/components/PasswordField";
 import { login, signup } from "../actions";
 import { googleLoginEnabled } from "@/lib/google-login";
 
-export const metadata = { title: "Sign in" };
+export async function generateMetadata({ searchParams }: PageProps<"/portal/login">) {
+  return { title: (await searchParams).new === "1" ? "Create your business account" : "Business sign-in" };
+}
 
 function Field({ label, ...p }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
   return (
@@ -23,8 +25,12 @@ export default async function LoginPage({ searchParams }: PageProps<"/portal/log
   const isSignup = sp.new === "1";
   const googleError = typeof sp.google === "string" ? GOOGLE_ERRORS[sp.google] : undefined;
   return (
-    <AuthShell>
-      <AuthHeading title={isSignup ? "Start your free trial" : "Welcome back"} sub={isSignup ? "30 days free. No card needed." : "Sign in to your business."} />
+    <AuthShell journey={isSignup ? "signup" : "signin"}>
+      {isSignup ? (
+        <AuthHeading title="Create your business account" sub="Swap your paper loyalty cards for digital ones. 30 days free, no card needed." />
+      ) : (
+        <AuthHeading title="Sign in to your business" sub="For businesses already using iMor." />
+      )}
       {sp.reset === "1" && (
         <p className="rounded-st border border-light-outline-variant bg-light-surface-container-low px-s-lg py-s-sm font-body text-body-md text-light-on-surface">✓ Password changed. Sign in with your new one.</p>
       )}
@@ -72,7 +78,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/portal/log
       <AuthFooter>
         {isSignup ? (
           <>
-            Already have an account?{" "}
+            Already using iMor?{" "}
             <Link href="/portal/login" className="font-label text-label-md text-light-primary hover:underline lg:text-label-lg">
               Sign in
             </Link>

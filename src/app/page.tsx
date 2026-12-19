@@ -34,40 +34,62 @@ const FAQS = [
   ["Can I customise my reward?", "Yes. You decide the exact reward, how many paid purchases are needed, and what counts as a qualifying purchase."],
 ];
 
+/** The everyday paper-card problems we solve (Asif 19 Dec 17:06): shown first, before how it works. */
+const PAINS = [
+  "No more lost or forgotten paper cards.",
+  "No more broken stamps or running out of ink.",
+  "No more printing loyalty cards.",
+  "No extra apps or expensive equipment.",
+];
+const TAGLINE = "Turn Customers into Regulars.";
+
+function Pains({ compact }: { compact?: boolean }) {
+  return (
+    <ul className={`flex flex-col ${compact ? "gap-s-xs" : "gap-s-sm"}`}>
+      {PAINS.map((t) => (
+        <li key={t} className="flex items-start gap-s-sm">
+          <MIcon name="check_circle" size={compact ? 18 : 20} className="mt-[2px] shrink-0 text-light-primary" />
+          <span className={`font-body text-light-on-surface ${compact ? "text-body-sm" : "text-body-md"}`}>{t}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 const STEPS = [
   {
     icon: "qr_code_2",
     title: "1. Customer scans your QR poster",
     short: "1. Scan QR poster",
-    text: "Display your printable A4 QR poster by the till. Customers scan with their camera and join in seconds with their first name and mobile number.",
+    text: "Put your QR poster by the till. Customers point their phone camera at it and join in seconds with just their first name and mobile number.",
     tablet: "Customers scan at your till and join in seconds.",
     phone: "Joins at the counter with their first name and mobile number.",
   },
   {
     icon: "wallet",
-    title: "2. Saves card to phone wallet",
-    short: "2. Save to wallet",
-    phoneTitle: "2. Saves to phone wallet",
-    text: "Customers save their branded card to Apple Wallet or Google Wallet where supported, or keep it open in their phone browser—no app to install.",
-    tablet: "Apple Wallet, Google Wallet, or phone browser card.",
-    phone: "Saves to Apple Wallet or Google Wallet where supported, or opens in their browser.",
+    title: "2. The card lives on their phone",
+    short: "2. On their phone",
+    phoneTitle: "2. The card lives on their phone",
+    text: "Your card goes into Apple Wallet or Google Wallet, so it's with them on every visit. Nothing to lose, forget or reprint, and no app to download.",
+    tablet: "Saved to Apple Wallet or Google Wallet. Nothing to lose or forget.",
+    phone: "Saved to Apple Wallet or Google Wallet, so they never forget it.",
   },
   {
     icon: "qr_code_scanner",
-    title: "3. Staff scan & reward visits",
-    short: "3. Staff scan",
-    phoneTitle: "3. Staff scan & reward",
-    text: "Staff scan using any phone or tablet—automatically or with one-tap Staff approval—and customers earn the reward you chose.",
-    tablet: "Automatic or one-tap approval to award stamps or points.",
-    phone: "Scan with any phone or shared counter tablet.",
+    title: "3. Scan instead of stamp",
+    short: "3. Scan, don't stamp",
+    phoneTitle: "3. Scan instead of stamp",
+    text: "Staff scan the card with any phone or tablet instead of stamping paper. Stamps add up and the reward unlocks by itself.",
+    tablet: "Any phone or tablet. Stamps add up by themselves.",
+    phone: "Scan with any phone or tablet. No ink, no broken stamps.",
   },
 ];
 
 const WHY = [
-  ["Bring customers back:", "Spot regulars who haven't visited in a while and send respectful reminders counted in your opening trading days."],
-  ["No till integration:", "Works alongside any till or card machine without sharing sales totals or transaction amounts."],
-  ["Shared counter devices or staff PINs:", "Let your team scan from one counter tablet or individual phones."],
-  ["Controlled promotions:", "Clear qualifying purchase rules, cooldowns, and one-tap Staff approval where needed."],
+  ["Customers never forget their card:", "It's on their phone, which they always have with them."],
+  ["Bring customers back:", "See who hasn't visited for a while and send them a friendly \"We miss you\" message."],
+  ["Works with your till:", "Nothing to connect or install. Any phone or tablet can scan."],
+  ["No copied stamps:", "Every card is unique and stamps are added only by your staff."],
 ];
 
 function Logo({ className }: { className: string }) {
@@ -168,13 +190,15 @@ export default function Home() {
           <section className={`${wrap} py-s-3xl`}>
             <div className="grid grid-cols-12 items-center gap-s-3xl">
               <div className="col-span-6 flex flex-col items-start gap-s-lg">
-                <span role="status" className="inline-flex items-center gap-s-xs rounded-full border border-light-outline-variant bg-light-surface-container px-s-md py-s-xs text-light-on-primary-container">
-                  <span className="font-label text-label-sm">Built for independent UK businesses</span>
+                <span className="inline-flex items-center gap-s-xs rounded-full border border-light-outline-variant bg-light-surface-container px-s-md py-s-xs text-light-on-primary-container">
+                  <span className="font-label text-label-sm">Digital loyalty cards for small businesses</span>
                 </span>
-                <h1 className="text-balance font-headline text-display-lg text-light-on-surface">Turn customers into regulars.</h1>
-                <p className="max-w-prose text-pretty font-body text-body-lg text-light-on-surface-variant">
-                  Digital loyalty cards that bring customers back. Customers join at your counter in seconds and save their card to Apple Wallet or Google Wallet where supported—no app download or till integration needed.
-                </p>
+                <h1 className="text-balance font-headline text-display-lg text-light-on-surface">{TAGLINE}</h1>
+                <div className="flex flex-col gap-s-xs">
+                  <p className="font-headline text-headline-md text-light-primary">No more paper loyalty cards.</p>
+                  <p className="font-body text-body-lg text-light-on-surface-variant">Your loyalty card. Always on their phone.</p>
+                </div>
+                <Pains />
                 <div className="flex flex-wrap items-center gap-s-md pt-s-xs">
                   <Link href={SIGN_UP} className={`${btnPrimary} px-s-xl py-s-md`}>
                     <span className="font-label text-label-lg">Start your free trial</span>
@@ -183,7 +207,7 @@ export default function Home() {
                     <span className="font-label text-label-lg">How it works</span>
                   </a>
                 </div>
-                <p className="font-body text-body-sm text-light-on-surface-variant">Works with stamps or points · No till integration · Ready in two minutes</p>
+                <p className="font-body text-body-sm text-light-on-surface-variant">Works with Apple Wallet and Google Wallet.</p>
               </div>
               <div className="col-span-6 grid grid-cols-12 items-stretch gap-s-lg">
                 <HeroRotator />
@@ -196,7 +220,7 @@ export default function Home() {
             <div className={`${wrap} flex flex-col gap-s-2xl`}>
               <div className="flex max-w-2xl flex-col gap-s-xs">
                 <h2 className="font-headline text-headline-lg text-light-on-surface">How it works at your counter</h2>
-                <p className="font-body text-body-md text-light-on-surface-variant">Three simple steps from first visit to regular customer.</p>
+                <p className="font-body text-body-md text-light-on-surface-variant">Three simple steps. No printing, no ink, no app to download.</p>
               </div>
               <div className="grid grid-cols-3 items-stretch gap-s-lg">
                 {STEPS.map((s) => (
@@ -293,14 +317,15 @@ export default function Home() {
           <section className="mx-auto max-w-[768px] px-s-lg py-s-xl md:px-s-2xl md:py-s-2xl">
             <div className="grid grid-cols-1 items-center gap-s-md md:grid-cols-12 md:gap-s-xl">
               <div className="flex flex-col items-start gap-s-md md:col-span-7">
-                <span role="status" className="inline-flex items-center rounded-full border border-light-outline-variant bg-light-surface-container px-s-md py-s-xs text-light-on-primary-container">
-                  <span className="font-label text-label-sm">Built for independent UK businesses</span>
+                <span className="inline-flex items-center rounded-full border border-light-outline-variant bg-light-surface-container px-s-md py-s-xs text-light-on-primary-container">
+                  <span className="font-label text-label-sm">Digital loyalty cards for small businesses</span>
                 </span>
-                <h1 className="text-balance font-headline text-display-lg-mobile text-light-on-surface md:text-display-lg">Turn customers into regulars.</h1>
-                <p className="text-pretty font-body text-body-md text-light-on-surface-variant">
-                  <span className="md:hidden">Digital loyalty cards customers save to Apple Wallet or Google Wallet where supported—no app download or till integration needed.</span>
-                  <span className="hidden md:inline">Digital loyalty cards customers save to Apple Wallet, Google Wallet, or their phone browser in seconds—no app download or till integration needed.</span>
-                </p>
+                <h1 className="text-balance font-headline text-display-lg-mobile text-light-on-surface md:text-display-lg">{TAGLINE}</h1>
+                <div className="flex flex-col gap-s-xs">
+                  <p className="font-headline text-headline-sm text-light-primary md:text-headline-md">No more paper loyalty cards.</p>
+                  <p className="font-body text-body-md text-light-on-surface-variant">Your loyalty card. Always on their phone.</p>
+                </div>
+                <Pains compact />
                 <div className="flex w-full flex-col gap-s-sm pt-s-xs md:w-auto md:flex-row md:flex-wrap md:items-center">
                   <Link href={SIGN_UP} className={`${btnPrimary} w-full px-s-xl py-s-sm md:w-auto`}>
                     <span className="font-label text-label-lg">Start your free trial</span>
@@ -309,6 +334,7 @@ export default function Home() {
                     <span className="font-label text-label-lg">How it works</span>
                   </a>
                 </div>
+                <p className="font-body text-body-sm text-light-on-surface-variant">Works with Apple Wallet and Google Wallet.</p>
               </div>
               {/* Phone: compact example card */}
               <div className="mt-s-xs flex w-full flex-col gap-s-sm rounded-st-md border border-light-outline-variant bg-light-surface p-s-md md:hidden">
@@ -430,7 +456,7 @@ export default function Home() {
         <div className={`${wrap} flex flex-col items-start justify-between gap-s-sm md:flex-row md:items-center md:gap-s-md md:px-s-2xl lg:gap-s-2xl lg:px-s-3xl`}>
           <div className="flex items-center gap-s-lg">
             <Logo className="hidden h-[38px] w-auto lg:block" />
-            <span className="font-body text-body-sm text-light-on-surface-variant">imor.co.uk · Digital loyalty for UK businesses</span>
+            <span className="font-body text-body-sm text-light-on-surface-variant">imor.co.uk · Digital loyalty cards for small businesses</span>
           </div>
           <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-s-lg lg:gap-s-xl">
             <a href={SUPPORT} className="font-label text-label-sm text-light-on-surface-variant hover:text-light-primary lg:text-label-md">

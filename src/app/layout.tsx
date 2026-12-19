@@ -6,8 +6,8 @@ const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
 const montserrat = Montserrat({ variable: "--font-montserrat", subsets: ["latin"], weight: ["500", "600", "800"] });
 
 export const metadata: Metadata = {
-  title: { default: "iMor: loyalty cards in your customers' phone wallet", template: "%s · iMor" },
-  description: "Digital stamp cards for cafes, restaurants, barbers, nail bars, salons, massage and dry cleaners. No app needed. Customers scan, tap, done.",
+  title: { default: "iMor: digital loyalty cards for small businesses", template: "%s · iMor" },
+  description: "No more paper loyalty cards. Your loyalty card lives in your customers' Apple Wallet or Google Wallet, so it's never lost or forgotten. Turn Customers into Regulars.",
 };
 
 export const viewport: Viewport = {

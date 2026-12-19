@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
+import { MIcon } from "./MIcon";
 import { AUTH_PHOTOS, AuthRotator } from "./auth/AuthRotator";
 
 /**
@@ -11,7 +12,14 @@ import { AUTH_PHOTOS, AuthRotator } from "./auth/AuthRotator";
  */
 const randomStart = () => Math.floor(Math.random() * AUTH_PHOTOS.length);
 
-export async function AuthShell({ children }: { children: React.ReactNode }) {
+/** The everyday paper-card problems iMor solves, shown on the sign-up panel. */
+const PAINS = ["No more lost or forgotten paper cards.", "No more broken stamps or running out of ink.", "No more printing loyalty cards.", "No extra apps or expensive equipment."];
+
+/**
+ * journey: "signup" sells the problem we solve (new businesses); "signin" (default) is for businesses already on iMor.
+ * The two never share a heading.
+ */
+export async function AuthShell({ children, journey = "signin" }: { children: React.ReactNode; journey?: "signup" | "signin" }) {
   await connection(); // render per request, so each visit starts on a different photo
   const start = randomStart();
   return (
@@ -28,14 +36,26 @@ export async function AuthShell({ children }: { children: React.ReactNode }) {
         </div>
         <div className="mx-auto my-auto flex w-full max-w-lg flex-col gap-s-md py-s-md lg:gap-s-lg lg:py-s-xl">
           <div className="flex flex-col gap-s-xs lg:gap-s-sm">
-            <h2 className="text-balance font-headline text-headline-md text-white lg:text-headline-lg">Turn customers into regulars.</h2>
-            <p className="text-pretty font-body text-body-md text-soft-lavender lg:text-body-lg">
-              Manage your digital loyalty card, staff scanning, and customer reminders in one calm place.
-            </p>
+            <h2 className="text-balance font-headline text-headline-md text-white lg:text-headline-lg">Turn Customers into Regulars.</h2>
+            {journey === "signup" ? (
+              <p className="font-headline text-headline-sm text-soft-lavender">No more paper loyalty cards.</p>
+            ) : (
+              <p className="text-pretty font-body text-body-md text-soft-lavender lg:text-body-lg">Your loyalty card, staff scanning and customer reminders in one place.</p>
+            )}
           </div>
+          {journey === "signup" && (
+            <ul className="flex flex-col gap-s-xs">
+              {PAINS.map((t) => (
+                <li key={t} className="flex items-start gap-s-sm font-body text-body-sm text-white lg:text-body-md">
+                  <MIcon name="check_circle" size={18} className="mt-[2px] shrink-0 text-soft-lavender" />
+                  {t}
+                </li>
+              ))}
+            </ul>
+          )}
           <AuthRotator start={start} sizes="(min-width: 1024px) 512px, 40vw" />
         </div>
-        <p className="font-body text-body-sm text-soft-lavender">Owner sign-in · Merchant portal</p>
+        <p className="font-body text-body-sm text-soft-lavender">{journey === "signup" ? "Works with Apple Wallet and Google Wallet." : "Business sign-in"}</p>
       </aside>
 
       <div className="flex min-h-svh flex-col sm:col-span-7 lg:col-span-6">
