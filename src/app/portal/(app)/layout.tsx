@@ -1,6 +1,6 @@
 import { requireBusiness } from "@/lib/owner";
 import { effectiveStatus } from "@/lib/store";
-import { getOwner, isAdminEmail } from "@/lib/session";
+import { getOwner, isAdmin } from "@/lib/session";
 import { one } from "@/lib/db";
 import { logout } from "../actions";
 import { PortalHeader } from "@/components/portal/PortalHeader";
@@ -15,7 +15,7 @@ export default async function PortalLayout({ children }: LayoutProps<"/portal">)
 
   return (
     <div className="flex flex-1 flex-col bg-light-background font-body text-light-on-background">
-      <PortalHeader ownerFirstName={first} isAdmin={!!o && isAdminEmail(o.email)} logout={logout} />
+      <PortalHeader ownerFirstName={first} isAdmin={isAdmin(o)} logout={logout} />
       {status === "restricted" && (
         <div role="status" className="border-b border-light-error/20 bg-light-error-container px-s-lg py-s-sm text-center font-body text-body-sm text-light-error">
           Your plan is paused. Existing cards still work, but new customers can&apos;t join.

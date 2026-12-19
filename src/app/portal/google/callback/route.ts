@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
       [email, name, hashSecret(randomBytes(24).toString("base64url"))],
     );
   }
-  await setOwnerSession({ ownerId: owner.id, businessId: owner.business_id, email });
+  await setOwnerSession({ ownerId: owner.id, businessId: owner.business_id, email, via: "google" });
   const res = NextResponse.redirect(new URL(owner.business_id ? "/portal" : "/portal/setup", base));
   res.cookies.delete({ name: STATE_COOKIE, path: "/portal/google" });
   return res;

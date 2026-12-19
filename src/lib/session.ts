@@ -29,7 +29,8 @@ export async function sessionKey(): Promise<Uint8Array> {
   return cachedKey;
 }
 
-export type OwnerSession = { kind: "owner"; ownerId: string; businessId: string | null; email: string };
+/** via: how this sign-in proved the email. "google" = Google confirmed the address; password accounts are not email-verified. */
+export type OwnerSession = { kind: "owner"; ownerId: string; businessId: string | null; email: string; via?: "google" | "password" };
 export type StaffSession = { kind: "staff"; staffId: string; businessId: string; name: string };
 
 const OWNER = "imor_owner";
@@ -74,6 +75,15 @@ export async function clearOwner() {
 }
 export async function clearStaff() {
   (await cookies()).delete(STAFF);
+}
+
+/**
+ * Super-admin access: the email is in ADMIN_EMAILS AND this session came from Google sign-in, which proves the
+ * person owns that address. A password account is never admin: sign-up doesn't verify email, so anyone could
+ * register an admin's address before they do.
+ */
+export function isAdmin(o: OwnerSession | null): boolean {
+  return !!o && o.via === "google" && isAdminEmail(o.email);
 }
 
 /** Super-admin = Asif. Set ADMIN_EMAILS in the environment (comma separated). */

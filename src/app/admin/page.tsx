@@ -12,7 +12,7 @@ import {
   setPhoneVerification,
   textProviderReady,
 } from "@/lib/platform";
-import { getOwner, isAdminEmail } from "@/lib/session";
+import { getOwner, isAdmin } from "@/lib/session";
 import { ActionForm } from "@/components/ActionForm";
 import { emailAllowed, sendEmail } from "@/lib/email";
 import { effectiveStatus, slugify, type Business } from "@/lib/store";
@@ -28,7 +28,7 @@ export const metadata = { title: "Super-admin", robots: { index: false } };
 
 async function requireAdmin() {
   const o = await getOwner();
-  if (!o || !isAdminEmail(o.email)) notFound();
+  if (!o || !isAdmin(o)) notFound();
   return o;
 }
 

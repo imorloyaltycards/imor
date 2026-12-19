@@ -32,7 +32,7 @@ export async function signup(_p: FormState, fd: FormData): Promise<FormState> {
     "insert into owners (email, name, password_hash) values ($1,$2,$3) returning id",
     [email, name, hashSecret(password)],
   );
-  await setOwnerSession({ ownerId: o.id, businessId: null, email });
+  await setOwnerSession({ ownerId: o.id, businessId: null, email, via: "password" });
   redirect("/portal/setup");
 }
 
@@ -52,7 +52,7 @@ export async function login(_p: FormState, fd: FormData): Promise<FormState> {
     await new Promise((r) => setTimeout(r, 600));
     return { error: "Email or password is wrong." };
   }
-  await setOwnerSession({ ownerId: o.id, businessId: o.business_id, email });
+  await setOwnerSession({ ownerId: o.id, businessId: o.business_id, email, via: "password" });
   redirect("/portal");
 }
 
@@ -104,6 +104,7 @@ export async function createBusiness(
     ownerId: o.ownerId,
     businessId: b.id,
     email: o.email,
+    via: o.via,
   });
   redirect("/portal/setup/card");
 }
