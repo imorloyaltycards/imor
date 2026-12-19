@@ -1,98 +1,88 @@
+import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
-import { Wordmark } from "./Wordmark";
-import { PhotoCarousel, type Photo } from "./PhotoCarousel";
+import { AUTH_PHOTOS, AuthRotator } from "./auth/AuthRotator";
 
 /**
- * Owner sign-in / sign-up / password pages. Desktop: deep-plum brand panel with a real indie-business photo
- * on the left, form on the right. Mobile: the form only.
+ * Owner sign-in / sign-up / password pages, following the approved Stitch "Business sign-in" screens:
+ * - desktop (lg): deep-plum showcase panel (half) + white form panel;
+ * - tablet (sm): plum panel 5/12 + form 7/12;
+ * - phone: compact header, then the form in a card.
  */
-/** Real local businesses, so iMor doesn't look café-only. They crossfade every 5 seconds, starting on a random one. */
-const PHOTOS: Photo[] = [
-  {
-    src: "/brand/auth/cafe.jpg",
-    alt: "A café worker handing a customer their coffee",
-    pos: "45% 40%",
-  },
-  {
-    src: "/brand/auth/carwash.jpg",
-    alt: "A car wash worker washing a car",
-    pos: "45% 40%",
-  },
-  {
-    src: "/brand/auth/nails.jpg",
-    alt: "A nail technician with a client in a nail salon",
-    pos: "50% 40%",
-  },
-  {
-    src: "/brand/auth/drycleaner.jpg",
-    alt: "A dry cleaner owner in his shop",
-    pos: "50% 25%",
-  },
-  {
-    src: "/brand/auth/barber.jpg",
-    alt: "A barber laughing with a customer in the chair",
-    pos: "40% 40%",
-  },
-  {
-    src: "/brand/auth/cafe-owner.jpg",
-    alt: "A café owner welcoming customers at the door",
-    pos: "50% 40%",
-  },
-];
-const randomStart = () => Math.floor(Math.random() * PHOTOS.length);
+const randomStart = () => Math.floor(Math.random() * AUTH_PHOTOS.length);
 
 export async function AuthShell({ children }: { children: React.ReactNode }) {
   await connection(); // render per request, so each visit starts on a different photo
   const start = randomStart();
   return (
-    <main className="grid w-full flex-1 content-start items-start bg-white lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <aside className="relative hidden h-svh flex-col gap-8 overflow-hidden bg-plum px-12 py-10 text-white lg:sticky lg:top-0 lg:flex">
-        <Wordmark white className="text-[40px]" />
-        <h2 className="max-w-md text-4xl font-semibold leading-tight tracking-tight">
-          Turn customers into regulars.
-        </h2>
-        <div className="relative min-h-[200px] w-full flex-1 overflow-hidden rounded-3xl bg-white/5">
-          <PhotoCarousel photos={PHOTOS} start={start} sizes="50vw" />
+    <div className="grid w-full flex-1 grid-cols-1 bg-light-background font-body text-light-on-surface sm:grid-cols-12 sm:bg-light-surface">
+      {/* Plum showcase panel (tablet and desktop) */}
+      <aside className="hidden min-h-svh flex-col justify-between bg-deep-plum p-s-xl text-white sm:sticky sm:top-0 sm:col-span-5 sm:flex sm:h-svh lg:col-span-6 lg:p-s-2xl xl:p-s-3xl">
+        <div className="flex items-center justify-between gap-s-sm">
+          <Link href="/" aria-label="Back to iMor home" className="inline-flex w-fit items-center rounded-st-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-lavender">
+            <Image src="/brand/imor-logo-white.png" alt="iMor Digital Loyalty Cards" width={300} height={130} priority className="h-[40px] w-auto lg:h-[44px]" />
+          </Link>
+          <Link href="/" className="rounded-st-sm font-label text-label-sm text-soft-lavender hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-soft-lavender lg:text-label-md">
+            imor.co.uk
+          </Link>
         </div>
-        <p className="text-lg text-white/80">
-          Reward loyalty. Build relationships. Grow your business.
-        </p>
-      </aside>
-      {/* Portrait tablets: a short brand band with the photos above the form. */}
-      <div className="hidden bg-plum px-10 pt-8 pb-10 text-white md:block lg:hidden">
-        <Wordmark white className="text-[34px]" />
-        <div className="mt-6 flex items-end gap-8">
-          <div className="flex-1">
-            <h2 className="text-3xl font-semibold leading-tight tracking-tight">
-              Turn customers into regulars.
-            </h2>
-            <p className="mt-3 text-white/80">
-              Reward loyalty. Build relationships. Grow your business.
+        <div className="mx-auto my-auto flex w-full max-w-lg flex-col gap-s-md py-s-md lg:gap-s-lg lg:py-s-xl">
+          <div className="flex flex-col gap-s-xs lg:gap-s-sm">
+            <h2 className="text-balance font-headline text-headline-md text-white lg:text-headline-lg">Turn customers into regulars.</h2>
+            <p className="text-pretty font-body text-body-md text-soft-lavender lg:text-body-lg">
+              Manage your digital loyalty card, staff scanning, and customer reminders in one calm place.
             </p>
           </div>
-          <div className="relative h-44 w-72 shrink-0 overflow-hidden rounded-2xl bg-white/5">
-            <PhotoCarousel photos={PHOTOS} start={start} sizes="288px" />
-          </div>
+          <AuthRotator start={start} sizes="(min-width: 1024px) 512px, 40vw" />
         </div>
-      </div>
-      <section className="flex flex-col self-stretch px-6 py-6 sm:px-10 lg:py-8">
-        <div className="md:hidden">
-          <Wordmark className="text-[34px]" />
-        </div>
-        <div className="mx-auto flex w-full max-w-sm flex-1 flex-col pt-8 pb-10 lg:justify-center lg:py-8">
-          {children}
-        </div>
-        <p className="text-center text-sm text-ink-soft">
-          <Link href="/privacy" className="hover:text-ink hover:underline">
-            Privacy Policy
-          </Link>{" "}
-          ·{" "}
-          <Link href="/terms" className="hover:text-ink hover:underline">
-            Terms of Service
+        <p className="font-body text-body-sm text-soft-lavender">Owner sign-in · Merchant portal</p>
+      </aside>
+
+      <div className="flex min-h-svh flex-col sm:col-span-7 lg:col-span-6">
+        {/* Phone header */}
+        <header className="flex h-[60px] items-center justify-between border-b border-light-outline-variant bg-light-surface px-s-lg sm:hidden">
+          <Link href="/" aria-label="iMor home" className="inline-flex items-center">
+            <Image src="/brand/imor-logo-transparent.png" alt="iMor Digital Loyalty Cards" width={300} height={130} priority className="h-[38px] w-auto" />
           </Link>
-        </p>
-      </section>
-    </main>
+          <Link href="/" className="font-label text-label-md text-light-primary">imor.co.uk</Link>
+        </header>
+        <main className="flex flex-1 flex-col justify-center px-s-lg py-s-xl sm:items-center sm:p-s-2xl lg:p-s-3xl">
+          <div className="flex w-full flex-col gap-s-lg rounded-st-lg border border-light-outline-variant bg-light-surface p-s-xl sm:max-w-[380px] sm:rounded-none sm:border-0 sm:p-0 lg:max-w-[400px] lg:gap-s-xl">
+            {children}
+          </div>
+        </main>
+      </div>
+    </div>
   );
 }
+
+/** Page heading inside the auth card. */
+export function AuthHeading({ title, sub }: { title: string; sub?: string }) {
+  return (
+    <header className="flex flex-col gap-s-xs">
+      <h1 className="font-headline text-headline-md text-light-on-surface sm:text-headline-lg">{title}</h1>
+      {sub && <p className="font-body text-body-md text-light-on-surface-variant">{sub}</p>}
+    </header>
+  );
+}
+
+/** Bottom of the auth card: a link line plus Privacy and Terms. */
+export function AuthFooter({ children }: { children?: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-s-sm border-t border-light-outline-variant pt-s-md text-center lg:gap-s-md">
+      {children && <p className="font-body text-body-sm text-light-on-surface-variant lg:text-body-md">{children}</p>}
+      <div className="flex items-center justify-center gap-s-lg">
+        <Link href="/privacy" className="font-label text-label-sm text-light-on-surface-variant hover:text-light-primary">Privacy</Link>
+        <Link href="/terms" className="font-label text-label-sm text-light-on-surface-variant hover:text-light-primary">Terms</Link>
+      </div>
+    </div>
+  );
+}
+
+/** Stitch form styles shared by the auth pages. */
+export const authInput =
+  "w-full min-h-[44px] rounded-st border border-light-outline bg-light-surface px-s-lg py-s-sm font-body text-body-lg text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none focus:ring-2 focus:ring-brand-purple/20";
+export const authLabel = "font-label text-label-md text-light-on-surface";
+export const authPrimary =
+  "mt-s-xs inline-flex min-h-[44px] w-full items-center justify-center rounded-st bg-light-primary px-s-xl py-s-md font-label text-label-lg text-light-on-primary transition-colors duration-100 hover:bg-light-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple focus-visible:ring-offset-2 disabled:opacity-60 lg:mt-0";
+export const authLink = "font-label text-label-md text-light-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple rounded-st-sm";

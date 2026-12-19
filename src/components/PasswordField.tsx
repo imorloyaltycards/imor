@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { MIcon } from "./MIcon";
 
 /** Password box with a permanent label and a show/hide button. */
 export function PasswordField({
@@ -9,15 +10,56 @@ export function PasswordField({
   autoComplete = "current-password",
   minLength,
   hint,
+  stitch,
+  labelAside,
+  placeholder,
 }: {
   label?: string;
   name?: string;
   autoComplete?: string;
   minLength?: number;
   hint?: string;
+  /** Approved Stitch styling (auth pages). */
+  stitch?: boolean;
+  /** Shown at the right of the label row, e.g. a "Forgot password?" link. */
+  labelAside?: React.ReactNode;
+  placeholder?: string;
 }) {
   const [show, setShow] = useState(false);
   const id = `f-${name}`;
+  if (stitch)
+    return (
+      <div className="flex w-full flex-col gap-s-xs">
+        <div className="flex items-center justify-between gap-s-sm">
+          <label htmlFor={id} className="font-label text-label-md text-light-on-surface">
+            {label}
+          </label>
+          {labelAside}
+        </div>
+        <div className="relative flex items-center">
+          <input
+            id={id}
+            name={name}
+            type={show ? "text" : "password"}
+            required
+            minLength={minLength}
+            autoComplete={autoComplete}
+            placeholder={placeholder}
+            className="min-h-[44px] w-full rounded-st border border-light-outline bg-light-surface py-s-sm pr-s-3xl pl-s-lg font-body text-body-lg text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:outline-none focus:ring-2 focus:ring-brand-purple/20"
+          />
+          <button
+            type="button"
+            onClick={() => setShow((v) => !v)}
+            aria-label={show ? "Hide password" : "Show password"}
+            aria-pressed={show}
+            className="absolute right-s-xs inline-flex h-[36px] w-[36px] items-center justify-center rounded-st text-light-on-surface-variant hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple"
+          >
+            <MIcon name={show ? "visibility_off" : "visibility"} size={20} />
+          </button>
+        </div>
+        {hint && <p className="font-body text-body-sm text-light-on-surface-variant">{hint}</p>}
+      </div>
+    );
   return (
     <div>
       <label htmlFor={id} className="mb-1.5 block font-medium">

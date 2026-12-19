@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 
 type S = { error?: string; ok?: string };
 
@@ -20,9 +20,18 @@ export function ActionForm({
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   return (
-    <form action={formAction} className={className}>
+    <form
+      action={formAction}
+      // Submit without React's automatic form reset, so a wrong password doesn't also wipe the email the person typed.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        startTransition(() => formAction(fd));
+      }}
+      className={className}
+    >
       {children}
-      {state.error && <p className="text-center text-bad">{state.error}</p>}
+      {state.error && <p role="alert" className="text-center text-bad">{state.error}</p>}
       {state.ok && <p className="text-center font-medium text-good">✓ {state.ok}</p>}
       <button disabled={pending} className={submitClass}>
         {pending ? "One moment…" : submit}
