@@ -16,7 +16,8 @@ import { getOwner, isAdminEmail } from "@/lib/session";
 import { ActionForm } from "@/components/ActionForm";
 import { emailAllowed, sendEmail } from "@/lib/email";
 import { effectiveStatus, slugify, type Business } from "@/lib/store";
-import { recentRuns, runBackup, runRestoreTest } from "@/lib/backup-jobs";
+import { recentRuns, runBackup, runRestoreTest, testAlert } from "@/lib/backup-jobs";
+import { emailAllowed as allowedForAlert } from "@/lib/email";
 
 export const metadata = { title: "Super-admin", robots: { index: false } };
 
@@ -147,6 +148,20 @@ async function testEmail(
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+async function alertTestNow(): Promise<{ error?: string; ok?: string }> {
+  "use server";
+  const admin = await requireAdmin();
+  const r = await testAlert(admin.email);
+  const mailed = r.email ? r.admins.filter((a) => allowedForAlert(a)) : [];
+  const skipped = r.admins.filter((a) => !mailed.includes(a));
+  return {
+    ok:
+      `Test alert sent. Email: ${mailed.length ? mailed.join(", ") : "none"}` +
+      (skipped.length ? ` (not emailed: ${skipped.join(", ")}${r.email ? ", not on EMAIL_ALLOW" : ", no RESEND_API_KEY"})` : "") +
+      `. Heartbeat: ${r.heartbeat ? "marked failed (run a backup to clear it)" : "HEARTBEAT_URL not set"}. Log line: [backup-alert].`,
+  };
 }
 
 async function backupNow(): Promise<{ error?: string; ok?: string }> {
@@ -344,13 +359,16 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
           <ActionForm action={restoreTestNow} submit="Run restore test" className="flex flex-col gap-2" submitClass="btn-ghost py-3">
             <span className="sr-only">Run restore test</span>
           </ActionForm>
+          <ActionForm action={alertTestNow} submit="Send test alert" className="flex flex-col gap-2" submitClass="btn-ghost py-3">
+            <span className="sr-only">Send test alert</span>
+          </ActionForm>
         </div>
         {runs.length > 0 && (
           <ul className="mt-3 divide-y divide-line rounded-2xl border border-line text-sm">
             {runs.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2">
                 <span className={r.ok ? "font-semibold text-good" : "font-semibold text-bad"}>{r.ok ? "✓" : "✗"}</span>
-                <span className="font-medium">{r.kind === "backup" ? "Backup" : "Restore test"}</span>
+                <span className="font-medium">{r.kind === "backup" ? "Backup" : r.kind === "alert_test" ? "Test alert" : "Restore test"}</span>
                 <span className="text-ink-soft">
                   {new Date(r.created_at).toLocaleString("en-GB", { timeZone: "Europe/London", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}
                   {" · "}

@@ -44,6 +44,18 @@ async function heartbeat(ok: boolean, note: string) {
   );
 }
 
+/**
+ * Admin "Send test alert": fires every alert path exactly as a real failure would (log line, admin emails,
+ * heartbeat /fail), clearly marked as a test. The next successful backup clears the heartbeat again.
+ */
+export async function testAlert(by: string) {
+  const admins = (process.env.ADMIN_EMAILS ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  await backupAlert("TEST alert (nothing failed)", `Sent from /admin by ${by} at ${new Date().toISOString()} to check that alerts reach you.`);
+  await heartbeat(false, `TEST alert from /admin by ${by}`);
+  await record("alert_test", true, null, { admins: admins.length, heartbeat: Boolean(process.env.HEARTBEAT_URL?.trim()) }, by);
+  return { admins, email: Boolean(process.env.RESEND_API_KEY), heartbeat: Boolean(process.env.HEARTBEAT_URL?.trim()) };
+}
+
 const prefixFor = (schema: string) => process.env.BACKUP_PREFIX?.trim() || (schema === "public" ? "live" : schema);
 
 async function record(kind: string, ok: boolean, file: string | null, detail: object, by: string) {
