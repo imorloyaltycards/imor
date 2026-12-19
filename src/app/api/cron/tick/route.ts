@@ -1,7 +1,7 @@
 import { one, q } from "@/lib/db";
 import { cronAllowed } from "@/lib/cron-auth";
 import { runDueCampaigns } from "@/lib/messages";
-import { runBackup, runRestoreTest } from "@/lib/backup-jobs";
+import { checkBackupsFresh, runBackup, runRestoreTest } from "@/lib/backup-jobs";
 import { POST as dailyJob } from "../daily/route";
 import { POST as monthlyReportJob } from "../monthly-report/route";
 
@@ -14,6 +14,7 @@ export const maxDuration = 300;
  *  - daily after 03:00 UK: off-site backup
  *  - daily after 08:00 UK: birthday treats
  *  - monthly from the 1st after 09:00 UK: monthly report emails
+ *  - daily after 09:00 UK: alert if no backup succeeded in 26 hours
  *  - monthly from the 2nd after 04:00 UK: restoration test of the newest backup
  * Each daily or monthly task is claimed in cron_runs first, so it runs once even if two calls overlap.
  * If it fails, the claim is released and the next call tries again.
@@ -49,6 +50,8 @@ export async function POST(req: Request) {
     { job: "backup", period: now.day, due: now.hour >= 3, run: () => runBackup("schedule") },
     { job: "daily", period: now.day, due: now.hour >= 8, run: async () => (await dailyJob(inner())).json() },
     { job: "monthly-report", period: now.month, due: now.date > 1 || now.hour >= 9, run: async () => (await monthlyReportJob(inner())).json() },
+    // Safety net: from 09:00, once a day, alert if no backup has succeeded for 26 hours.
+    { job: "backup-check", period: now.day, due: now.hour >= 9, run: () => checkBackupsFresh() },
     { job: "restore-test", period: now.month, due: now.date > 2 || (now.date === 2 && now.hour >= 4), run: () => runRestoreTest("schedule") },
   ];
   for (const t of tasks) {
