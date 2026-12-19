@@ -148,4 +148,23 @@ create table if not exists app_secrets (
   name  text primary key,
   value text not null
 );
+-- A0 Safety (19 Dec 2026): backup and restore-test history, scheduled job claims.
+create table if not exists backup_runs (
+  id         uuid primary key default gen_random_uuid(),
+  kind       text not null,             -- backup | restore_test
+  ok         boolean not null,
+  file       text,
+  detail     jsonb not null default '{}'::jsonb,
+  started_by text,                       -- schedule | admin email
+  created_at timestamptz not null default now()
+);
+create index if not exists backup_runs_created_idx on backup_runs(created_at desc);
+-- One scheduler job (every 15 min) runs everything; this stops a daily/monthly task running twice.
+create table if not exists cron_runs (
+  job     text not null,
+  period  text not null,               -- 2026-12-19 (daily) or 2026-12 (monthly)
+  ran_at  timestamptz not null default now(),
+  result  jsonb,
+  primary key (job, period)
+);
 `;
