@@ -73,7 +73,7 @@ export function Closures({ closures }: { closures: { id: string; start: string; 
       ) : (
         <p className="rounded-2xl bg-cream px-3.5 py-2.5 text-ink-soft">No closed dates.</p>
       )}
-      <form action={action} className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_1.4fr_auto] sm:items-end">
+      <form action={action} className="grid grid-cols-2 items-end gap-2">
         <label>
           <span className="label">From</span>
           <input type="date" name="start" required className="field py-2" />
@@ -82,11 +82,11 @@ export function Closures({ closures }: { closures: { id: string; start: string; 
           <span className="label">To (optional)</span>
           <input type="date" name="end" className="field py-2" />
         </label>
-        <label className="col-span-2 sm:col-span-1">
+        <label className="col-span-2">
           <span className="label">Note (optional)</span>
           <input name="note" maxLength={80} placeholder="e.g. Christmas" className="field py-2" />
         </label>
-        <button disabled={pending} className="btn-primary col-span-2 py-2.5 sm:col-span-1">
+        <button disabled={pending} className="btn-primary col-span-2 py-2.5">
           {pending ? "Adding…" : "Add"}
         </button>
       </form>
