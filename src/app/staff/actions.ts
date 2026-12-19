@@ -1,6 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { createHash } from "node:crypto";
 import { q } from "@/lib/db";
 import { checkSecret } from "@/lib/crypto";
 import { learnAppUrl } from "@/lib/url";
@@ -97,14 +99,38 @@ async function who(): Promise<Who | null> {
   return null;
 }
 
-/** Find the active staff member with this PIN (slowed down on a miss, to stop guessing). */
-async function staffByPin(businessId: string, pin: string) {
-  if (!/^\d{4}$/.test(pin)) return null;
-  const staff = await q<{ id: string; name: string; pin_hash: string }>("select id, name, pin_hash from staff where business_id = $1 and active", [businessId]);
-  const match = staff.find((x) => checkSecret(pin, x.pin_hash)) ?? null;
-  if (!match) await new Promise((r) => setTimeout(r, 800));
-  return match;
+const PIN_FAILS_PER_15_MIN = 10;
+
+/** Who is guessing: a hash of the caller's IP (the raw address is never stored). */
+async function callerKey() {
+  const h = await headers();
+  const ip = (h.get("x-forwarded-for") ?? "").split(",")[0].trim() || h.get("x-real-ip") || "unknown";
+  return "ip:" + createHash("sha256").update(ip).digest("hex").slice(0, 16);
 }
+
+/**
+ * Find the active staff member with this PIN. Wrong PINs are slowed down and counted per caller:
+ * after 10 wrong PINs in 15 minutes that caller gets no more tries (a 4-digit PIN can't be guessed).
+ */
+async function staffByPin(businessId: string, pin: string): Promise<{ id: string; name: string } | { locked: true } | null> {
+  const who = await callerKey();
+  const [{ n }] = await q<{ n: number }>(
+    `select count(*)::int n from metrics where business_id = $1 and kind = 'pin_failed' and detail = $2 and created_at > now() - interval '15 minutes'`,
+    [businessId, who],
+  );
+  if (n >= PIN_FAILS_PER_15_MIN) return { locked: true };
+  const staff = /^\d{4}$/.test(pin)
+    ? await q<{ id: string; name: string; pin_hash: string }>("select id, name, pin_hash from staff where business_id = $1 and active", [businessId])
+    : [];
+  const match = staff.find((x) => checkSecret(pin, x.pin_hash)) ?? null;
+  if (!match) {
+    await trackNow("pin_failed", businessId, null, who);
+    await new Promise((r) => setTimeout(r, 800));
+    return null;
+  }
+  return { id: match.id, name: match.name };
+}
+const TOO_MANY = "Too many wrong PINs. Try again in 15 minutes.";
 
 /**
  * Sensitive actions on a shared device (undo, sending a treat) need a personal PIN.
@@ -114,22 +140,17 @@ async function personFor(w: Who, pin: string | undefined): Promise<{ staffId: st
   if (!w.deviceId || w.staffId) return { staffId: w.staffId };
   if (!pin) return { pinRequired: true };
   const m = await staffByPin(w.businessId, pin);
+  if (m && "locked" in m) return { pinRequired: true, error: TOO_MANY };
   return m ? { staffId: m.id } : { pinRequired: true, error: "Wrong PIN" };
 }
 
 export async function pinLogin(slug: string, _prev: { error?: string }, fd: FormData): Promise<{ error?: string }> {
   const pin = String(fd.get("pin") ?? "");
   const b = await getBusinessBySlug(slug);
-  if (!b || !/^\d{4}$/.test(pin)) return { error: "Wrong PIN" };
-  const staff = await q<{ id: string; name: string; pin_hash: string }>(
-    "select id, name, pin_hash from staff where business_id = $1 and active",
-    [b.id],
-  );
-  const match = staff.find((s) => checkSecret(pin, s.pin_hash));
-  if (!match) {
-    await new Promise((r) => setTimeout(r, 800)); // slow down guessing
-    return { error: "Wrong PIN" };
-  }
+  if (!b) return { error: "Wrong PIN" };
+  const match = await staffByPin(b.id, pin);
+  if (match && "locked" in match) return { error: TOO_MANY };
+  if (!match) return { error: "Wrong PIN" };
   await setStaffSession({ staffId: match.id, businessId: b.id, name: match.name });
   redirect("/staff");
 }
@@ -322,6 +343,7 @@ export async function unlockDeviceAction(_prev: { error?: string }, fd: FormData
   const ownerHere = o?.businessId === d.businessId;
   if (!ownerHere) {
     const m = await staffByPin(d.businessId, String(fd.get("pin") ?? ""));
+    if (m && "locked" in m) return { error: TOO_MANY };
     if (!m) return { error: "Wrong PIN" };
     await withDevice(d.deviceId, async () => trackNow("device_unlock", d.businessId, null, null, m.id));
   }

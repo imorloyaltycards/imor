@@ -3,7 +3,7 @@ import "server-only";
 import { q } from "./db";
 import { background } from "./background";
 
-export type MetricKind = "join_page_view" | "card_view" | "wallet_google" | "wallet_apple" | "scan_failed" | "device_unlock" | "phone_lookup";
+export type MetricKind = "join_page_view" | "card_view" | "wallet_google" | "wallet_apple" | "scan_failed" | "device_unlock" | "phone_lookup" | "pin_failed";
 
 /**
  * Record a funnel/speed event (enrol time, wallet-save rate, failed scans) for the
