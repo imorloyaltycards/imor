@@ -7,7 +7,7 @@ import { decodeBackup, encodeBackup, listBackups, makeBackup, pruneBackups, read
 const prefixFor = (schema: string) => process.env.BACKUP_PREFIX?.trim() || (schema === "public" ? "live" : schema);
 
 async function record(kind: string, ok: boolean, file: string | null, detail: object, by: string) {
-  await q("insert into backup_runs (kind, ok, file, detail, started_by) values ($1,$2,$3,$4::jsonb,$5)", [
+  await q("insert into backup_runs (kind, ok, file, detail, started_by) values ($1,$2,$3,($4::text)::jsonb,$5)", [
     kind,
     ok,
     file,
